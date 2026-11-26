@@ -28,3 +28,6 @@ latency_tier = 2
 
 [adapter]
 type = "design"                           # in-process; uses the `designer` model role (config/models.toml)
+# standard: "modern-saas" = Lovable / shadcn-ui quality bar with POA's preview kit (poa/static/preview-kit.css);
+#           "project"     = follow the existing product's design language only, no kit
+config = { standard = "modern-saas" }

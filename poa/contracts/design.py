@@ -152,7 +152,8 @@ class DesignVersion(Strict):
     regenerations: int                # automatic fix rounds after failed checks
     status: str                       # IN_REVIEW | CHECKS_FAILED | APPROVED | CHANGES_REQUESTED | REJECTED | SUPERSEDED
     created_at: str
-    screenshots: dict[str, str] = {}  # width -> blob sha256 (PNG) when rendered
+    screenshots: dict[str, str] = {}  # width -> screenshot path (PNG) when rendered
+    standard: str = ""                # design standard whose preview kit is composed into preview_html ("" = none)
 
     @property
     def blocking_failures(self) -> list[PreviewCheck]:

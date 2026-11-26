@@ -258,6 +258,8 @@ dialog.modal .actions { margin-top: var(--s-2); }
 .dz-spec { font-size: var(--t-md); }
 .dz-spec p { margin-top: 0; }
 .dz-vp { justify-content: flex-end; }
+.dz-state { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.dz-state select { width: auto; padding: 3px 8px; }
 ul.ol { list-style: decimal; }
 @media (max-width: 1100px) { .dz-layout { grid-template-columns: minmax(0, 1fr); } .dz-vp { justify-content: flex-start; } }
 @media (max-width: 860px) { .dz-compare { grid-template-columns: minmax(0, 1fr); } }

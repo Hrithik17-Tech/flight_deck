@@ -135,8 +135,9 @@ def test_preview_must_be_self_contained_and_offline(bad, check):
 
 def test_missing_banner_state_or_fake_citation_fails():
     no_banner = preview_html().replace("Preview — simulated data, no backend", "Leave")
-    assert _checks(designer_output(html=no_banner))["simulated_data_banner"].status == "FAIL"
-    assert _checks(designer_output(html=preview_html(states=("default",))))["states_declared"].status == "FAIL"
+    assert _checks(designer_output(html=no_banner))["simulated_data_label"].status == "FAIL"
+    assert _checks(designer_output(html=preview_html(states=("default",))))["states_built"].status == "WARN"   # not a model retry
+    assert _checks(designer_output(html=preview_html(extra="<script>document.write('x')</script>")))["no_document_write"].status == "FAIL"
     inv = scan_ui(ROOT / "poa" / "static")
     fake_ref = [{"name": "card", "approach": "REUSE", "existing_ref": "poa/static/app.css:99999", "current_behavior": "",
                  "proposed_behavior": "", "modifications": [], "impacted_pages": [], "regression_risk": ""}]
@@ -252,3 +253,54 @@ def test_rejecting_a_design_blocks_the_ui_work(tmp_path):
     assert p.store.task(f"{rid}:T-01")["state"] == "CANCELLED"
     assert p.store.task(f"{rid}:T-02")["state"] == "BLOCKED"
     assert ("design:T-01@v1", DecisionKind.REJECTED) in {(d.subject, d.kind) for d in p.store.get_all(rid, "decision", Decision)}
+
+
+def test_previews_are_composed_with_the_design_standard(tmp_path):
+    """What the user approves = designer markup + POA's preview kit + POA's chrome; hashed and served as one page."""
+    from poa.design import compose_preview, strip_injected, STANDARDS
+    raw = preview_html()
+    composed = compose_preview(raw, "modern-saas")
+    assert composed.index("poa-preview-kit") < composed.index("<style>:root")          # project/page CSS overrides the kit
+    assert composed.count("poa-chrome:start") == 1 and "postMessage" not in composed      # bridge only listens
+    bare = strip_injected(composed)                                       # POA's additions come out cleanly
+    assert "poa-preview-kit" not in bare and "poa-chrome" not in bare and compose_preview(composed, "modern-saas") == composed
+    assert "poa-preview-kit" not in compose_preview(raw, "project")
+    p, _ = make_design_pipeline(tmp_path, lambda r: designer_output())
+    rid = to_contracts(p)
+    p.run_until_idle(rid)
+    dv = p.design_versions(rid, "T-01")[-1]
+    assert dv.standard == "modern-saas" and "poa-preview-kit" in dv.output.preview_html
+    import hashlib
+    assert dv.preview_sha256 == hashlib.sha256(dv.output.preview_html.encode()).hexdigest()   # the hash covers the kit
+    req = [c for c in p.llm.backend.calls if c.role == "designer"][0]
+    assert "<design_standard name=\"modern-saas\">" in req.user and "card-header" in req.user
+    assert STANDARDS["modern-saas"].count("Never:") == 1
+
+
+def test_missing_default_state_is_repaired_deterministically():
+    from poa.design import compose_preview
+    html = "<!doctype html><html><head></head><body><main><h1>x</h1></main></body></html>"
+    assert 'main data-preview-state="default"' in compose_preview(html, "modern-saas")
+
+
+def test_standard_protection_and_token_normalisation():
+    """The designer cannot restyle the standard's components or break its colour tokens (deterministic)."""
+    from poa.design import _hsl_triplet, _owned, compose_preview
+    assert _hsl_triplet("51 102 255") == _hsl_triplet("#3366ff") == _hsl_triplet("rgb(51,102,255)") == "225 100% 60%"
+    assert _hsl_triplet("221 83% 53%") == "221 83% 53%" and _hsl_triplet("blue") is None
+    for owned in (".card", "aside.sidebar", "button.btn-outline:hover", "thead tr", "table", "body"):
+        assert _owned(owned), owned
+    for kept in (".leave-filters", "td.num", ".leave-row td", "main .x"):
+        assert not _owned(kept), kept
+    html = ('<!doctype html><html><head><style>:root{--primary: 51 102 255; --brand-x: 1 2 3; --ring: blue}'
+            ' .card{border:3px solid red} .leave-filters{display:flex} @media (max-width:600px){aside.sidebar{display:block}}'
+            '</style></head><body><main><h1>x</h1></main></body></html>')
+    c = compose_preview(html, "modern-saas")
+    assert c.startswith("<!doctype html>")                                    # nothing may precede the doctype
+    own = c.split("poa-kit:end")[1].split("</style>")[0]                   # the designer's own <style> block
+    assert "--primary: 225 100% 60%" in own and "--brand-x: 1 2 3" in own and "--ring" not in own
+    assert "border:3px solid red" not in c and "aside.sidebar{display:block}" not in c and ".leave-filters{display:flex}" in c
+    assert compose_preview(c, "modern-saas") == c
+    assert "border:3px solid red" in compose_preview(html, "project")       # "project" standard: the designer's CSS rules
+    checks = _checks(designer_output(html=c))
+    assert checks["standard_protected"].status == "WARN"

@@ -10,21 +10,28 @@
   const VSTATUS = { IN_REVIEW: ["warning", "◷", "In review"], APPROVED: ["good", "✓", "Approved"], CHANGES_REQUESTED: ["", "↻", "Changes requested"],
     SUPERSEDED: ["", "–", "Superseded"], CHECKS_FAILED: ["critical", "✕", "Checks failed"], REJECTED: ["critical", "✕", "Rejected"] };
   const APPROACH = { REUSE: "good", EXTEND: "info", NEW: "warning", REDESIGN: "serious" };
-  const ui = { sel: {}, vp: {}, compare: {} };          // per design task: selected version, viewport, compared pair
+  const ui = { sel: {}, vp: {}, compare: {}, state: {} };   // per design task: version, viewport, compared pair, preview state
   let cache = { rid: null, data: [] };
   const vbadge = (s) => { const [c, i, l] = VSTATUS[s] || ["", "•", s]; return `<span class="badge ${c}" data-icon="${i}">${esc(l)}</span>`; };
   const list = (title, xs, cls = "tight") => xs?.length ? `<h3>${esc(title)}</h3><ul class="${cls}">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
 
   function frame(task, v, vpKey, label) {
     const [w] = VIEWPORTS[vpKey];
-    return `<div class="dz-frame" data-width="${w}"><iframe data-key="pv-${esc(task.task_key)}-${v.version}-${label || "main"}" sandbox="allow-scripts" referrerpolicy="no-referrer"
+    return `<div class="dz-frame" data-width="${w}" data-task="${esc(task.task_key)}"><iframe data-key="pv-${esc(task.task_key)}-${v.version}-${label || "main"}" sandbox="allow-scripts" referrerpolicy="no-referrer"
       loading="lazy" title="Design preview ${esc(task.task_key)} v${v.version} (${esc(VIEWPORTS[vpKey][1])}, simulated data)" src="${esc(v.preview_url)}" style="width:${w}px;height:820px"></iframe></div>`;
+  }
+  const ZOOM = typeof CSS !== "undefined" && CSS.supports("zoom", "0.5");
+  function sendState(f, key) {                               // the preview's own bridge shows one data-preview-state
+    try { f.contentWindow?.postMessage({ type: "poa:state", state: ui.state[key] || "default" }, "*"); } catch { /* not loaded */ }
   }
   function fit() {                                       // scale each preview to its column without changing its layout width
     $$(".dz-frame").forEach((box) => {
       const w = +box.dataset.width, f = $("iframe", box); if (!f) return;
       const s = Math.min(1, box.clientWidth / w);
-      f.style.transform = `scale(${s})`; f.style.transformOrigin = "0 0"; box.style.height = `${820 * s}px`;
+      // zoom (not transform): native popups such as <select> lists then open where the control is
+      if (ZOOM) { f.style.zoom = s; f.style.transform = ""; } else { f.style.transform = `scale(${s})`; f.style.transformOrigin = "0 0"; }
+      box.style.height = `${820 * s}px`;
+      if (!f.dataset.bridged) { f.dataset.bridged = "1"; f.addEventListener("load", () => sendState(f, box.dataset.task)); }
     });
   }
   window.addEventListener("resize", () => requestAnimationFrame(fit));
@@ -84,7 +91,9 @@
     const chips = `<div class="dz-versions" role="group" aria-label="Design versions">${vs.map((x) => `<button type="button" class="dz-chip ${x.version === n ? "on" : ""}" aria-pressed="${x.version === n}"
       data-design-act="version" data-key="${esc(task.task_key)}" data-v="${x.version}">v${x.version} ${vbadge(x.status)}</button>`).join("")}
       ${vs.length > 1 ? `<button type="button" class="ghost small" data-design-act="compare" data-key="${esc(task.task_key)}">${cmp ? "Close comparison" : "Compare versions"}</button>` : ""}</div>`;
-    const vpBar = `<div class="actions dz-vp" role="group" aria-label="Viewport">${Object.entries(VIEWPORTS).map(([k, [w, l]]) => `<button type="button" class="small ${k === vp ? "primary" : ""}" aria-pressed="${k === vp}" data-design-act="viewport" data-key="${esc(task.task_key)}" data-vp="${k}">${l} <span class="muted">${w}</span></button>`).join("")}
+    const stateSel = v.spec.states.length > 1 ? `<label class="dz-state small"><span>State</span><select data-design-act="state" data-key="${esc(task.task_key)}">${v.spec.states.map((st) =>
+      `<option value="${esc(st.name)}" ${st.name === (ui.state[task.task_key] || "default") ? "selected" : ""} title="${esc(st.description)}">${esc(st.name)}</option>`).join("")}</select></label>` : "";
+    const vpBar = `<div class="actions dz-vp" role="group" aria-label="Viewport">${stateSel}${Object.entries(VIEWPORTS).map(([k, [w, l]]) => `<button type="button" class="small ${k === vp ? "primary" : ""}" aria-pressed="${k === vp}" data-design-act="viewport" data-key="${esc(task.task_key)}" data-vp="${k}">${l} <span class="muted">${w}</span></button>`).join("")}
       <a class="button small ghost" href="${esc(v.preview_url)}" target="_blank" rel="noopener">Open full size</a></div>`;
     let canvas;
     if (cmp) {
@@ -169,6 +178,11 @@
   };
   document.addEventListener("change", (e) => {                 // comparison version pickers
     const el = e.target.closest("select[data-design-act]"); if (!el || !cache.rid) return;
+    if (el.dataset.designAct === "state") {                    // switch the preview state without reloading it
+      ui.state[el.dataset.key] = el.value;
+      $$(`.dz-frame[data-task="${CSS.escape(el.dataset.key)}"] iframe`).forEach((f) => sendState(f, el.dataset.key));
+      return;
+    }
     const pair = ui.compare[el.dataset.key]; if (!pair) return;
     pair[el.dataset.designAct === "cmp-a" ? 0 : 1] = +el.value; rerender(cache.rid);
   });
