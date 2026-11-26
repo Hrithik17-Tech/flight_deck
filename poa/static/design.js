@@ -82,7 +82,10 @@
   function taskHtml(task, rid) {
     const vs = task.versions;
     if (!vs.length) return `<section class="card dz-task"><h2>${esc(task.task_key)} ${esc(task.title)}</h2>
-      <div class="empty">${task.generating ? "The design agent is preparing the first version…" : "No design version yet."}</div></section>`;
+      <div class="empty">${task.generating ? "The design agent is preparing the first version…"
+        : task.state === "BLOCKED" || task.state === "CANCELLED" ? `This design task is ${esc(task.state.toLowerCase())} — see the Tasks tab.`
+        : task.waiting_for?.length ? `Waiting for ${task.waiting_for.map((w) => `${esc(w.key)} (${esc(w.state.toLowerCase())})`).join(", ")} before the design can start.`
+        : "Queued: the design agent picks it up on the next step."}</div></section>`;
     const latest = vs[vs.length - 1];
     const n = ui.sel[task.task_key] && vs.some((v) => v.version === ui.sel[task.task_key]) ? ui.sel[task.task_key] : latest.version;
     const v = vs.find((x) => x.version === n), vp = ui.vp[task.task_key] || (innerWidth < 700 ? "mobile" : "desktop");

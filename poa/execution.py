@@ -361,9 +361,9 @@ class ExecutionMixin:
                     for a in contract.acceptance_criteria]
         warns = [f"{c.name}: {c.detail}" for c in dv.checks if c.status in ("WARN", "NOT_TESTED")]
         warns += [i.message for i in dv.issues]
-        if failing and enforce:
-            return Verification(**base, status=VerificationStatus.FAILED_VERIFICATION, checks=checks, criteria=criteria,
-                                missing_evidence=[], warnings=warns)
+        if failing and enforce:                           # the reason is the failed checks, not the review criteria
+            return Verification(**base, status=VerificationStatus.FAILED_VERIFICATION, checks=checks, criteria=[],
+                                missing_evidence=[], warnings=[f"{c.name}: {c.detail}" for c in failing] + warns)
         self.store.log_event(rid, f"task:{key}", "design-review", f"design v{dv.version} ready for review",
                              {"preview_sha256": dv.preview_sha256})
         return Verification(**base, status=VerificationStatus.NOT_VERIFIABLE, checks=checks, criteria=criteria,

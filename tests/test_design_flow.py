@@ -304,3 +304,16 @@ def test_standard_protection_and_token_normalisation():
     assert "border:3px solid red" in compose_preview(html, "project")       # "project" standard: the designer's CSS rules
     checks = _checks(designer_output(html=c))
     assert checks["standard_protected"].status == "WARN"
+
+
+def test_design_tab_explains_failed_checks_and_waiting(tmp_path):
+    seq = [designer_output(html=preview_html(extra="<script>fetch('/x')</script>"))] * 3 + [designer_output()]
+    p, _ = make_design_pipeline(tmp_path, lambda r: seq.pop(0))
+    rid = to_contracts(p)
+    p.run_until_idle(rid)
+    from poa.design_api import designs_payload
+    t = designs_payload(p, rid)[0]
+    assert [v["status"] for v in t["versions"]] == ["CHECKS_FAILED", "IN_REVIEW"]
+    f = [x for x in p.failures(rid) if x.task_key == "T-01"][0]
+    assert "no_network_or_storage_apis" in f.detail and "NOT_TESTED" not in f.detail.split(";")[0]
+    assert t["waiting_for"] == []

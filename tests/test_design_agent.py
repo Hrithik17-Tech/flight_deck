@@ -197,3 +197,18 @@ def test_dependency_adoption_rule():
     assert issues["DEPENDENCY_UNJUSTIFIED"].severity.value == "ERROR"
     assert issues["RESOURCE_CONTEXT_MISMATCH"].subject == "gsap"
     assert "DEPENDENCY_NOT_IN_CATALOG" in issues
+
+
+def test_designs_start_immediately_and_builders_never_need_design_capabilities():
+    reqs = _reqs()
+    arch = task("T-01", "Backend architecture", "ARCHITECTURE_DESIGN", ["R-001"], caps=("architecture",))
+    design = _design("T-02", ["R-001"], deps=["T-01"])                  # waits on architecture: never starts on a host
+    build = _ui("T-03", ["R-001"], deps=["T-02"])
+    codes = [i.code for i in design_plan_issues(_draft([arch, design, build]), reqs, "required")]
+    assert "DESIGN_WAITS_ON_BUILD" in codes
+    ok = _draft([_design("T-01", ["R-001"]), _ui("T-02", ["R-001"], deps=["T-01"])])
+    assert not [i for i in design_plan_issues(ok, reqs, "required") if i.severity.value == "ERROR"]
+    wrong_caps = {**_ui("T-02", ["R-001"], deps=["T-01"]), "required_capabilities": ["design.ui"]}
+    codes = [i.code for i in design_plan_issues(_draft([_design("T-01", ["R-001"]), wrong_caps]), reqs, "required")]
+    assert "BUILD_TASK_WITH_DESIGN_CAPABILITY" in codes
+    assert "ONE UI_DESIGN task per screen" in planner_design_rules("required")

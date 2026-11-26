@@ -65,6 +65,18 @@ def design_plan_issues(draft: PlanDraft, reqs: RequirementSet, mode: str) -> lis
                 message=f"{t.key} builds UI for {', '.join(t.requirement_keys) or 'no requirement'} but no UI_DESIGN task "
                         f"for those requirements precedes it; add one and make {t.key} depend on it",
                 action_taken="" if sev == Severity.WARNING else "plan returned to the planner"))
+    allowed_before_design = {TaskType.UI_DESIGN, TaskType.RESEARCH, TaskType.REQUIREMENT_ANALYSIS}
+    for d in designs:                                    # designs start right away: only research/other designs may precede
+        waits = [x for x in d.depends_on if x in by_key and by_key[x].type not in allowed_before_design]
+        if waits:
+            issues.append(ValidationIssue(severity=Severity.ERROR, code="DESIGN_WAITS_ON_BUILD", subject=d.key,
+                                          message=f"{d.key} (design) depends on {waits} ({', '.join(by_key[x].type.value for x in waits)}); "
+                                                  "a design must not wait for build/architecture work — remove those dependencies"))
+    for t in ui_tasks(draft):                            # build tasks are routed to builders, never to the design agent
+        if any(c.startswith("design.") for c in t.required_capabilities):
+            issues.append(ValidationIssue(severity=Severity.ERROR, code="BUILD_TASK_WITH_DESIGN_CAPABILITY", subject=t.key,
+                                          message=f"{t.key} builds UI but requires {t.required_capabilities}; use ui.* "
+                                                  "capabilities (design.* belongs to UI_DESIGN tasks only)"))
     for d in designs:                                    # a design that depends on the UI it is supposed to shape
         built_first = [a for a in _ancestors(draft, d.key) if a in by_key and by_key[a] in ui_tasks(draft)
                        and set(by_key[a].requirement_keys) & set(d.requirement_keys)]
@@ -85,12 +97,15 @@ PLANNER_DESIGN_RULES = {
 - UI work: when a requirement changes what users see or do in a user interface, you MAY add a UI_DESIGN task
   (capability "design.ui") before the UI_DEVELOPMENT tasks for it, and make them depend on it.""",
     "required": """
-- UI work (policy: design approval REQUIRED): for every requirement that changes what users see or do in a user
-  interface, add ONE UI_DESIGN task (required_capabilities ["design.ui", "design.preview"]) that produces the
-  design and an interactive preview for those requirements, and make every UI_DEVELOPMENT task for them depend on
-  it (directly or transitively). The design task must not depend on UI_DEVELOPMENT work for the same requirements.
-  Its acceptance criteria use verification method DEMO (a human approves a specific preview version). Backend/API
-  tasks that the UI needs do not have to wait for the design unless the design decides their shape.""",
+- UI work (policy: design approval REQUIRED): add ONE UI_DESIGN task per screen or feature area (not per
+  requirement: one design usually covers several requirements; most runs need 1–2 design tasks), with
+  required_capabilities ["design.ui", "design.preview"]. It produces the design and an interactive preview, and
+  every UI_DEVELOPMENT task for those requirements depends on it (directly or transitively).
+  A UI_DESIGN task depends on NOTHING except other UI_DESIGN or RESEARCH tasks: never on architecture, backend,
+  database or UI_DEVELOPMENT work, so the user can review designs immediately. Its acceptance criteria use
+  verification method DEMO (a human approves a specific preview version).
+  UI_DEVELOPMENT tasks require ui.* capabilities (e.g. "ui.web", "ui.react"), never design.*. Backend/API tasks do
+  not wait for the design unless the design decides their shape.""",
 }
 
 

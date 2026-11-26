@@ -24,6 +24,8 @@ def _status(dv, versions, approved_n, decisions) -> str:
         return "REJECTED"
     if any(d.kind == DecisionKind.CHANGES_REQUESTED for d in mine):
         return "CHANGES_REQUESTED"
+    if dv.status == "CHECKS_FAILED":                   # replaced automatically because its checks failed
+        return "CHECKS_FAILED"
     if dv.version < versions[-1].version:
         return "SUPERSEDED"
     return dv.status
@@ -31,6 +33,7 @@ def _status(dv, versions, approved_n, decisions) -> str:
 
 def designs_payload(p, rid: str) -> list[dict]:
     decisions = p.store.get_all(rid, "decision", Decision)
+    rows_by = {t["key"]: t for t in p.store.tasks(rid)}
     out = []
     for t in p.store.tasks(rid):
         c = p.store.get(rid, f"contract:{t['key']}", TaskContract, version=t["contract_version"] or None)
@@ -53,6 +56,8 @@ def designs_payload(p, rid: str) -> list[dict]:
                     "approved": {"version": approved_n, "by": appr[1].actor, "at": appr[1].created_at} if appr else None,
                     "awaiting_review": bool(rows) and rows[-1]["status"] == "IN_REVIEW" and t["state"] == "VERIFICATION_PENDING",
                     "generating": t["state"] in ("READY", "DISPATCHED", "RUNNING", "RETRYING", "COMPLETED"),
+                    "waiting_for": [{"key": k.split(":")[-1], "state": rows_by.get(k.split(":")[-1], {}).get("state", "?")}
+                                    for k in c.dependencies if rows_by.get(k.split(":")[-1], {}).get("state") != "VERIFIED"],
                     "max_iterations": p.policy.design_max_iterations})
     return out
 
