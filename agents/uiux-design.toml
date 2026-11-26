@@ -1,0 +1,30 @@
+# UI/UX Design Agent. Routed like every other agent (capability match + score); the router prefers it over the
+# test stand-ins for UI_DESIGN tasks. Another team can replace it with an external design agent (http / mcp adapter)
+# that returns the same result; nothing in POA's orchestration is specific to this file.
+id = "uiux-design"
+name = "UI/UX Design Agent"
+description = "Analyses UI requirements and the existing UI, researches patterns and components, generates a sandboxed interactive preview, iterates on feedback and hands an approved design to the implementation agents."
+version = "0.1.0"
+responsibilities = [
+  "Understand the requirement, personas and workflow from a UX perspective",
+  "Analyse the existing UI: framework, design tokens, components, pages, conventions",
+  "Select patterns, components and libraries (existing stack first; new dependencies only with justification)",
+  "Generate a requirement-specific interactive preview with simulated data",
+  "Iterate on natural-language feedback without losing approved decisions",
+  "Produce the approved, implementation-ready design handoff",
+]
+capabilities = ["design.ui", "design.ux_workflow", "design.responsive", "design.preview", "design.iteration",
+                "design.handoff", "design.system_analysis", "design.component_discovery", "design.research"]
+supported_task_types = ["UI_DESIGN"]
+technologies = ["HTML", "CSS", "JavaScript", "React", "Vue", "Angular", "Svelte", "Tailwind CSS", "Razor"]
+tools = ["ui_inventory", "design_resource_catalog", "preview_renderer"]
+permissions = ["read_repo"]              # never writes the project; writes only its own design folder under .poa/
+execution_mode = "read_only"
+constraints = ["Previews run sandboxed with simulated data and cannot reach POA's API or the network",
+               "Implementation does not start before a human approves a specific design version"]
+reliability = 0.6
+cost_tier = 2
+latency_tier = 2
+
+[adapter]
+type = "design"                           # in-process; uses the `designer` model role (config/models.toml)

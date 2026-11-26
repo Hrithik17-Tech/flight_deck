@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec name="Leave portal">
+  <requirement id="REQ-5" priority="High">
+    <title>Sick leave certificate</title>
+    <description>Sick leave longer than 2 days must record whether a medical certificate was provided.</description>
+  </requirement>
+  <requirement id="REQ-6" priority="Low">
+    <title>Audit</title>
+    <description>Every approval and rejection must be written to an audit log with the approver and time.</description>
+  </requirement>
+</spec>

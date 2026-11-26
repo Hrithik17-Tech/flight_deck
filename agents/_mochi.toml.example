@@ -1,0 +1,22 @@
+# Mochi (AI companion that operates a laptop and performs tasks for the user) as an EXECUTOR agent.
+# Rename to mochi.toml once Mochi exposes an endpoint that accepts POA task contracts.
+# POA POSTs {"contract": <TaskContract>, "result_callback": "<url>"} to adapter.config.url; Mochi does the work
+# (e.g. manual UI checks, operating desktop tools, collecting screenshots) and POSTs an AgentResult to
+# result_callback. Mochi as a REQUIREMENT SOURCE uses POST /api/intake with "source": "mochi" instead.
+id = "mochi"
+name = "Mochi desktop companion"
+description = "Performs tasks on a user's laptop: operating applications, manual UI verification, collecting evidence."
+version = "1.0.0"
+responsibilities = ["Manual/UI verification on a real desktop", "Operating desktop applications on the user's behalf"]
+capabilities = ["desktop.operate", "ui.manual_test", "evidence.screenshot"]
+supported_task_types = ["TESTING", "VERIFICATION", "RESEARCH"]
+technologies = ["Windows", "macOS", "Browser"]
+permissions = ["operate_desktop"]          # high trust: keep approval_mode at approve_medium_up or stricter
+execution_mode = "user_desktop"
+reliability = 0.6
+cost_tier = 2
+latency_tier = 3
+
+[adapter]
+type = "http"
+config = { url = "http://localhost:9100/poa/tasks", auth_ref = "env:MOCHI_TOKEN", callback_base = "http://127.0.0.1:8765", timeout = "30" }

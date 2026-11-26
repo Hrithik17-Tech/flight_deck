@@ -1,0 +1,25 @@
+/* Intake & sub-agents UI (intake.js). Uses the colour tokens of app.css. */
+.dropzone { border: 2px dashed var(--border, #c9d1dc); border-radius: 10px; padding: 22px 16px; text-align: center; cursor: pointer;
+  background: var(--surface-2, transparent); transition: border-color .15s, background .15s; }
+.dropzone:hover, .dropzone:focus-visible, .dropzone.over { border-color: var(--series-1, #2a78d6); outline: none;
+  background: color-mix(in srgb, var(--series-1, #2a78d6) 7%, transparent); }
+.dropzone .small { margin-top: 4px; }
+.file-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.file-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 10px;
+  border: 1px solid var(--border, #dde3ea); border-radius: 8px; overflow-wrap: anywhere; }
+.iv-doc { border: 1px solid var(--border, #dde3ea); border-left: 4px solid var(--good, #2f9e6a); border-radius: 8px;
+  padding: 10px 12px; margin: 8px 0; }
+.iv-doc.warn { border-left-color: var(--warning, #d9a400); }
+.iv-doc.fail { border-left-color: var(--critical, #d64545); }
+.iv-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.iv-metrics { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: .85rem; }
+.iv-doc ul { margin: 8px 0 0; }
+.iv-summary { margin-bottom: 14px; }
+.iv-summary > summary { cursor: pointer; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.seg-sample table { margin-top: 6px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+.flow-step { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border, #dde3ea);
+  background: var(--surface, transparent); min-width: 120px; }
+.flow-step.check { border-color: var(--good, #2f9e6a); }
+.flow-arrow { color: var(--neutral, #888); }
+@media (max-width: 700px) { .flow-arrow { display: none; } .flow-step { flex: 1 1 140px; } .file-list li { grid-template-columns: 1fr auto; } }

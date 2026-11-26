@@ -1,0 +1,15 @@
+{
+ "id": "09-edge-cases",
+ "category": "edge-case-heavy",
+ "title": "Refunds",
+ "sources": [
+  {
+   "name": "refunds.md",
+   "content": "# Refunds\n\nCustomers can request a refund for an order within 30 days of delivery. Partial refunds are allowed per item. Refunds are paid in the original currency and payment method. Orders paid with gift cards are refunded as gift card credit. A refund cannot exceed the amount paid."
+  }
+ ],
+ "expect": {
+  "min_requirements": 2,
+  "min_edge_cases": 4
+ }
+}

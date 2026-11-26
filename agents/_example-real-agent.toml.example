@@ -1,0 +1,18 @@
+# Template for a real executor agent (rename to <agent-id>.toml to register it).
+id = "backend-dotnet"
+name = "Backend .NET agent"
+description = "Implements ASP.NET Core services and APIs."
+version = "1.0.0"
+responsibilities = ["Implement backend services", "Write unit tests for changed code"]
+capabilities = ["backend.dotnet", "api.rest", "tests.xunit"]
+supported_task_types = ["BACKEND_DEVELOPMENT", "API_DEVELOPMENT", "DEBUGGING"]
+technologies = ["C#", "ASP.NET Core"]
+permissions = ["read_repo", "write_worktree", "run_tests"]
+execution_mode = "isolated_worktree"
+reliability = 0.7
+cost_tier = 2
+latency_tier = 2
+
+[adapter]
+type = "http"
+config = { url = "http://localhost:9001/tasks", auth_ref = "env:BACKEND_AGENT_TOKEN" }

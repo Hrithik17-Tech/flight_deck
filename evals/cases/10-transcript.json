@@ -1,0 +1,21 @@
+{
+ "id": "10-transcript",
+ "category": "transcript",
+ "title": "Onboarding meeting",
+ "sources": [
+  {
+   "name": "granola.vtt",
+   "content": "WEBVTT\n\n[00:00:12] Sara (HR): New joiners should get their laptop request created automatically when the offer is accepted.\n[00:00:40] Dev (IT): We need the start date and department for that.\n[00:01:05] Sara (HR): Also send the manager a checklist one week before the start date.\n[00:01:30] Dev (IT): Who owns the checklist content?\n[00:01:45] Sara (HR): HR owns it, we will send the template later."
+  }
+ ],
+ "expect": {
+  "min_requirements": 2,
+  "questions_mention": [
+   [
+    "checklist",
+    "template",
+    "content"
+   ]
+  ]
+ }
+}

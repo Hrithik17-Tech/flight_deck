@@ -1,0 +1,20 @@
+{
+ "id": "06-extension",
+ "category": "extend",
+ "title": "Second approval level",
+ "project": "samples/demo-hr-portal",
+ "sources": [
+  {
+   "name": "req.md",
+   "content": "# Approval\n\nLeave requests longer than 5 working days must be approved by the reporting manager and then by any HR user. Shorter requests keep the single manager approval."
+  }
+ ],
+ "expect": {
+  "classifications": {
+   "approv": [
+    "EXTEND"
+   ]
+  },
+  "plan_valid": true
+ }
+}

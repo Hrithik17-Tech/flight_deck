@@ -1,0 +1,17 @@
+{
+ "id": "11-non-functional",
+ "category": "non-functional",
+ "title": "API performance and retention",
+ "sources": [
+  {
+   "name": "nfr.md",
+   "content": "# Non-functional requirements\n\nThe orders API must answer 95% of requests within 300 ms with 500 concurrent users. Order records must be retained for 7 years for audit purposes and then deleted."
+  }
+ ],
+ "expect": {
+  "requirement_types": [
+   "NON_FUNCTIONAL"
+  ],
+  "min_requirements": 2
+ }
+}

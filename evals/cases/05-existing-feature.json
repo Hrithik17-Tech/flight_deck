@@ -1,0 +1,21 @@
+{
+ "id": "05-existing-feature",
+ "category": "existing",
+ "title": "Balance check",
+ "project": "samples/demo-hr-portal",
+ "sources": [
+  {
+   "name": "req.md",
+   "content": "# Leave\n\nEmployees must not be able to submit a leave request that exceeds their available balance for the selected leave type."
+  }
+ ],
+ "expect": {
+  "classifications": {
+   "balance": [
+    "EXISTING",
+    "REUSE",
+    "EXTEND"
+   ]
+  }
+ }
+}

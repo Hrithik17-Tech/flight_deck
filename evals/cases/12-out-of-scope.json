@@ -1,0 +1,18 @@
+{
+ "id": "12-out-of-scope",
+ "category": "scope",
+ "title": "Invoice PDF",
+ "sources": [
+  {
+   "name": "brd.md",
+   "content": "# Invoices\n\nCustomers can download each invoice as a PDF from their account page.\n\n## Out of scope\n\n- E-mailing invoices.\n- Changing invoice templates."
+  }
+ ],
+ "expect": {
+  "out_of_scope_nonempty": true,
+  "min_requirements": 1,
+  "forbidden_in_requirements": [
+   "e-mailing invoices"
+  ]
+ }
+}

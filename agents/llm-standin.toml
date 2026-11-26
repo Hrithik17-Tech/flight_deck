@@ -1,0 +1,23 @@
+# Automated test stand-in executor: the configured model (OpenAI or Claude) edits files inside the task's
+# isolated worktree. No shell, no network. Used until the real agents built by other teams are registered;
+# the router always prefers a real agent. Set available = false to route test tasks to claude-standin (handoff).
+id = "llm-standin"
+name = "LLM stand-in executor (test only)"
+description = "Executes any task contract by rewriting files in the POA-provided workspace."
+version = "0.2.0"
+responsibilities = ["Execute task contracts for end-to-end testing of POA"]
+capabilities = ["*"]
+supported_task_types = ["RESEARCH", "CODE_ANALYSIS", "REQUIREMENT_ANALYSIS", "ARCHITECTURE_DESIGN", "UI_DEVELOPMENT",
+  "BACKEND_DEVELOPMENT", "API_DEVELOPMENT", "DATABASE_DEVELOPMENT", "DATA_MIGRATION", "TESTING", "DEBUGGING",
+  "DOCUMENTATION", "SECURITY_REVIEW", "PERFORMANCE_OPTIMIZATION", "INTEGRATION", "DEPLOYMENT", "VERIFICATION"]
+technologies = []
+permissions = ["read_workspace", "write_workspace"]
+execution_mode = "isolated_worktree"
+reliability = 0.5
+cost_tier = 1
+latency_tier = 1
+test_only = true
+available = true
+
+[adapter]
+type = "llm"

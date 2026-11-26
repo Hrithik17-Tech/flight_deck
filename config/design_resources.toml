@@ -1,0 +1,386 @@
+# Design resource catalog for the UI/UX Design Agent.
+#
+# adopt:   reference  = inspiration only. Study patterns; never copy designs, assets or text (copyrighted; several
+#                       need a login, so they are not fetched automatically).
+#          dependency = a library added to the project. Allowed only when it is ALREADY in the project, or when it
+#                       is compatible with the project's stack AND the design spec justifies it (shown at approval).
+#          copy-in    = source copied into the project (e.g. shadcn/ui); same justification rule as dependency.
+#          asset      = icons / images / illustrations; respect the license (attribution where required).
+#          tool       = development / test tooling, never shipped to users.
+# stacks:  what the project must use for the resource to fit ("any" = plain HTML/CSS/JS works).
+# fit:     where it belongs. enterprise = data-dense business apps (POA's default context); marketing = landing
+#          pages and showcase sites. Decorative motion/3D is for marketing unless a requirement asks for it.
+# License notes are summaries for routing decisions; the agent must link the license in the design spec and a
+# human confirms before a new dependency is approved.
+
+[[resource]]
+id = "dribbble"
+name = "Dribbble"
+url = "https://dribbble.com/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["marketing", "enterprise"]
+license = "Designers' copyrighted work"
+use_for = "Visual direction, colour and typography ideas"
+caution = "Shots are often unbuildable concepts; validate against real usability"
+
+[[resource]]
+id = "behance"
+name = "Behance"
+url = "https://www.behance.net/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["marketing", "enterprise"]
+license = "Designers' copyrighted work"
+use_for = "Full case studies: flows, design systems, rationale"
+
+[[resource]]
+id = "mobbin"
+name = "Mobbin"
+url = "https://mobbin.com/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "Screenshots of shipped products; subscription"
+use_for = "Real, shipped flows (onboarding, settings, tables, filters, empty states) from production apps"
+
+[[resource]]
+id = "awwwards"
+name = "Awwwards"
+url = "https://www.awwwards.com/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["marketing"]
+license = "Site owners' copyrighted work"
+use_for = "Award-level marketing sites, motion and layout ideas"
+caution = "Optimised for wow, not for task efficiency; rarely right for business tools"
+
+[[resource]]
+id = "refero"
+name = "Refero"
+url = "https://refero.design/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "Screenshots of shipped products; subscription"
+use_for = "Searchable UI patterns from real web apps by component and flow"
+
+[[resource]]
+id = "saasframe"
+name = "SaaSFrame"
+url = "https://www.saasframe.io/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["enterprise"]
+license = "Screenshots of shipped products"
+use_for = "SaaS dashboards, settings, billing and admin screens"
+
+[[resource]]
+id = "land-book"
+name = "Land-book"
+url = "https://land-book.com/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["marketing"]
+license = "Site owners' copyrighted work"
+use_for = "Landing page structure and sections"
+
+[[resource]]
+id = "figma-community"
+name = "Figma Community"
+url = "https://www.figma.com/community/"
+category = "inspiration"
+adopt = "reference"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "Per file (many CC BY 4.0); check each file"
+use_for = "UI kits and design-system files; component anatomy and states"
+
+[[resource]]
+id = "shadcn-ui"
+name = "shadcn/ui"
+url = "https://ui.shadcn.com/"
+category = "components"
+adopt = "copy-in"
+stacks = ["react", "tailwind"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Accessible, unstyled-by-default components copied into the codebase (built on Radix + Tailwind)"
+
+[[resource]]
+id = "aceternity-ui"
+name = "Aceternity UI"
+url = "https://ui.aceternity.com/"
+category = "components"
+adopt = "copy-in"
+stacks = ["react", "tailwind"]
+fit = ["marketing"]
+license = "Free and paid (Pro) components; check per component"
+use_for = "Animated hero sections and showcase effects"
+caution = "Decorative; heavy motion hurts data-dense apps and reduced-motion users"
+
+[[resource]]
+id = "magic-ui"
+name = "Magic UI"
+url = "https://magicui.design/"
+category = "components"
+adopt = "copy-in"
+stacks = ["react", "tailwind"]
+fit = ["marketing"]
+license = "MIT (free components); paid Pro templates"
+use_for = "Animated marketing components"
+caution = "Decorative; use sparingly"
+
+[[resource]]
+id = "react-bits"
+name = "React Bits"
+url = "https://reactbits.dev/"
+category = "components"
+adopt = "copy-in"
+stacks = ["react"]
+fit = ["marketing"]
+license = "Verify before use (not plain MIT)"
+use_for = "Animated text, backgrounds and interactive effects"
+caution = "Decorative; check the license terms first"
+
+[[resource]]
+id = "radix-ui"
+name = "Radix UI"
+url = "https://www.radix-ui.com/"
+category = "components"
+adopt = "dependency"
+stacks = ["react"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Accessible primitives (dialog, popover, menu, tabs) with keyboard and ARIA handled"
+
+[[resource]]
+id = "mantine"
+name = "Mantine"
+url = "https://mantine.dev/"
+category = "components"
+adopt = "dependency"
+stacks = ["react"]
+fit = ["enterprise"]
+license = "MIT"
+use_for = "Full React component library with forms, dates, notifications, data-heavy screens"
+
+[[resource]]
+id = "mui"
+name = "Material UI"
+url = "https://mui.com/"
+category = "components"
+adopt = "dependency"
+stacks = ["react"]
+fit = ["enterprise"]
+license = "MIT (core); MUI X advanced components are commercial"
+use_for = "Material Design component library; data grid (MUI X)"
+
+[[resource]]
+id = "ant-design"
+name = "Ant Design"
+url = "https://ant.design/"
+category = "components"
+adopt = "dependency"
+stacks = ["react"]
+fit = ["enterprise"]
+license = "MIT"
+use_for = "Enterprise admin UIs: tables, forms, filters, layouts"
+
+[[resource]]
+id = "tailwind"
+name = "Tailwind CSS"
+url = "https://tailwindcss.com/"
+category = "styling"
+adopt = "dependency"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Utility-first styling with a design-token config"
+caution = "Do not introduce into a project that already has a working CSS architecture just for style"
+
+[[resource]]
+id = "motion"
+name = "Motion"
+url = "https://motion.dev/"
+category = "animation"
+adopt = "dependency"
+stacks = ["react", "any"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Purposeful UI transitions (enter/exit, layout); works in React and vanilla JS"
+caution = "Respect prefers-reduced-motion"
+
+[[resource]]
+id = "gsap"
+name = "GSAP"
+url = "https://gsap.com/"
+category = "animation"
+adopt = "dependency"
+stacks = ["any"]
+fit = ["marketing"]
+license = "Free no-charge license (not open source); read the terms"
+use_for = "Timeline and scroll-driven animation"
+
+[[resource]]
+id = "lottie"
+name = "Lottie"
+url = "https://lottiefiles.com/"
+category = "animation"
+adopt = "asset"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "Player MIT; each animation has its own license"
+use_for = "Lightweight vector animations for empty, success and loading states"
+
+[[resource]]
+id = "threejs"
+name = "Three.js"
+url = "https://threejs.org/"
+category = "animation"
+adopt = "dependency"
+stacks = ["any"]
+fit = ["marketing"]
+license = "MIT"
+use_for = "3D scenes and WebGL visuals"
+caution = "Only when a requirement needs 3D; heavy for business apps"
+
+[[resource]]
+id = "lucide"
+name = "Lucide"
+url = "https://lucide.dev/"
+category = "icons"
+adopt = "asset"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "ISC"
+use_for = "Consistent stroke icon set (inline SVG or package)"
+
+[[resource]]
+id = "tabler-icons"
+name = "Tabler Icons"
+url = "https://tabler.io/icons"
+category = "icons"
+adopt = "asset"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Large stroke icon set"
+
+[[resource]]
+id = "phosphor"
+name = "Phosphor"
+url = "https://phosphoricons.com/"
+category = "icons"
+adopt = "asset"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Icon family with several weights"
+
+[[resource]]
+id = "iconify"
+name = "Iconify"
+url = "https://iconify.design/"
+category = "icons"
+adopt = "asset"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "Framework MIT; each icon set keeps its own license"
+use_for = "One API over many icon sets"
+
+[[resource]]
+id = "unsplash"
+name = "Unsplash"
+url = "https://unsplash.com/"
+category = "assets"
+adopt = "asset"
+stacks = ["any"]
+fit = ["marketing"]
+license = "Unsplash License (free use; no selling unaltered copies or building a competing service)"
+use_for = "Photography for marketing pages"
+caution = "Previews embed no remote images; use placeholders and note the intended image"
+
+[[resource]]
+id = "storyset"
+name = "Storyset"
+url = "https://storyset.com/"
+category = "assets"
+adopt = "asset"
+stacks = ["any"]
+fit = ["marketing", "enterprise"]
+license = "Free with attribution (Freepik); premium without"
+use_for = "Illustrations for empty states and onboarding"
+
+[[resource]]
+id = "chartjs"
+name = "Chart.js"
+url = "https://www.chartjs.org/"
+category = "charts"
+adopt = "dependency"
+stacks = ["any"]
+fit = ["enterprise"]
+license = "MIT"
+use_for = "Canvas charts for plain JS projects"
+
+[[resource]]
+id = "recharts"
+name = "Recharts"
+url = "https://recharts.org/"
+category = "charts"
+adopt = "dependency"
+stacks = ["react"]
+fit = ["enterprise"]
+license = "MIT"
+use_for = "Declarative SVG charts in React"
+
+[[resource]]
+id = "echarts"
+name = "Apache ECharts"
+url = "https://echarts.apache.org/"
+category = "charts"
+adopt = "dependency"
+stacks = ["any"]
+fit = ["enterprise"]
+license = "Apache-2.0"
+use_for = "Large data sets, many chart types, dashboards"
+
+[[resource]]
+id = "nivo"
+name = "Nivo"
+url = "https://nivo.rocks/"
+category = "charts"
+adopt = "dependency"
+stacks = ["react"]
+fit = ["enterprise"]
+license = "MIT"
+use_for = "Rich React data-visualisation components"
+
+[[resource]]
+id = "playwright"
+name = "Playwright"
+url = "https://playwright.dev/"
+category = "testing"
+adopt = "tool"
+stacks = ["any"]
+fit = ["enterprise", "marketing"]
+license = "Apache-2.0"
+use_for = "Browser checks of previews and implementations: console errors, overflow, responsive widths, screenshots"
+
+[[resource]]
+id = "storybook"
+name = "Storybook"
+url = "https://storybook.js.org/"
+category = "testing"
+adopt = "tool"
+stacks = ["react", "vue", "angular", "svelte", "any"]
+fit = ["enterprise", "marketing"]
+license = "MIT"
+use_for = "Component previews and states in isolation; future real-component previews"

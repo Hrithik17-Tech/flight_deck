@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.poa/
+.poa-*/
+*.db
+*.sqlite3
+.env
+*.egg-info/
+.vercel
+.env*
+.env*.local

@@ -1,0 +1,78 @@
+# Model per POA reasoning role. Effort is always set explicitly (Opus 5.5 defaults to "medium").
+# Moving a role to a cheaper model is a deliberate owner decision after an evaluation run.
+
+[roles.analyst]        # requirement extraction + analysis, gap & impact analysis
+model = "claude-opus-5-5"
+effort = "high"
+max_tokens = 64000
+
+[roles.planner]        # solution design + task DAG
+model = "claude-opus-5-5"
+effort = "high"
+max_tokens = 64000
+
+[roles.vision]         # image transcription (screenshots, whiteboards, diagrams)
+model = "claude-opus-5-5"
+effort = "medium"
+max_tokens = 16000
+
+[roles.verifier]       # independent verification (Level 3)
+model = "claude-opus-5-5"
+effort = "high"
+max_tokens = 32000
+
+[roles.designer]       # UI/UX Design Agent: design spec + interactive preview (effort lowered for small polish requests)
+model = "claude-opus-5-5"
+effort = "high"
+max_tokens = 64000
+
+# $ per million tokens (first-party API list prices)
+[pricing."claude-opus-5-5"]
+input = 4.0
+output = 20.0
+
+[pricing."claude-sonnet-5-5"]
+input = 2.0
+output = 10.0
+
+[pricing."claude-haiku-5-5"]
+input = 0.10
+output = 0.50
+
+# ---------------------------------------------------------------- OpenAI backend (POA_LLM_BACKEND=openai)
+# Models available to the configured project key: gpt-4.1-mini, gpt-4o-mini, gpt-5-nano.
+[openai.roles.analyst]
+model = "gpt-4.1-mini"
+max_tokens = 32000
+
+[openai.roles.planner]
+model = "gpt-4.1-mini"
+max_tokens = 32000
+
+[openai.roles.vision]
+model = "gpt-4.1-mini"
+max_tokens = 8000
+
+[openai.roles.verifier]
+model = "gpt-4.1-mini"
+max_tokens = 16000
+
+[openai.roles.designer]
+model = "gpt-4.1-mini"
+max_tokens = 32000
+
+[openai.roles.executor]      # test-only stand-in executor (agents/llm-standin.toml)
+model = "gpt-4.1-mini"
+max_tokens = 32000
+
+[pricing."gpt-4.1-mini"]
+input = 0.40
+output = 1.60
+
+[pricing."gpt-4o-mini"]
+input = 0.15
+output = 0.60
+
+[pricing."gpt-5-nano"]
+input = 0.05
+output = 0.40
