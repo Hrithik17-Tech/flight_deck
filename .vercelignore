@@ -9,3 +9,6 @@ __pycache__/
 tests/
 samples/demo-hr-portal/
 docs/
+.env*
+.claude/
+.vercel/
