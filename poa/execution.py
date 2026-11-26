@@ -157,6 +157,10 @@ class ExecutionMixin:
         limit = int(cfg.get("max_parallel", self.policy.max_parallel))
         cost_cap = float(cfg.get("max_run_cost_usd", self.policy.max_run_cost_usd))
         out: list[Path] = []
+        import os
+        # serverless hosts run in-process agent work inside the request (maxDuration): one such job per step; the rest
+        # stay READY and are dispatched by the next step, which the dashboard triggers
+        inline_budget = 1 if os.environ.get("POA_SERVERLESS") == "1" and defer is None else None
         for row in rows:
             if row["state"] not in (TaskState.READY.value, TaskState.RETRYING.value):
                 continue
@@ -172,6 +176,10 @@ class ExecutionMixin:
                 self.store.log_event(rid, f"task:{row['key']}", "orchestrator",
                                      f"no adapter for agent {row['agent_id']}; task left {row['state']}")
                 continue
+            if inline_budget is not None and agent.adapter.type in INPROCESS_ADAPTERS:
+                if inline_budget == 0:
+                    continue                                   # next step
+                inline_budget -= 1
             attempt = row["attempts"] + 1
             contract = self._contract(rid, row["key"], row["contract_version"])
             try:

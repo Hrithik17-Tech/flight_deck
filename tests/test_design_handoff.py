@@ -179,3 +179,29 @@ def test_design_review_works_without_git_or_persistent_disk(tmp_path, monkeypatc
     p.accept_task(rid, "T-01", "alice", "ok")
     assert p.store.task(f"{rid}:T-01")["state"] == "VERIFIED"           # no git commit/merge for a read-only agent
     assert p.store.get(rid, "contract:T-01", TaskContract).execution_mode == "read_only"
+
+
+def test_serverless_step_runs_at_most_one_design(tmp_path, monkeypatch):
+    """Vercel kills a function after maxDuration: one in-process design job per step, the others wait for the next."""
+    from conftest import task
+    from test_design_flow import ALL_ACS, REQS
+    import poa.engine.workspace as wsmod
+    monkeypatch.setattr(wsmod, "GIT", ["git-binary-that-does-not-exist"])
+    monkeypatch.setenv("POA_SERVERLESS", "1")
+    p, fake = make_design_pipeline(tmp_path, lambda r: designer_output())
+    plan = fake.responders["planner"](None)
+    plan["tasks"] = [task("T-01", "Design queue", "UI_DESIGN", ["R-001", "R-003"], caps=("design.ui",)),
+                     task("T-04", "Design form", "UI_DESIGN", ["R-002", "R-004"], caps=("design.ui",)),
+                     task("T-02", "Build", "UI_DEVELOPMENT", REQS, deps=["T-01", "T-04"], covers=ALL_ACS, caps=("ui.web",)),
+                     task("T-03", "Prove balance", "TESTING", ["R-002"], covers=["R-002/AC-1"], caps=("tests.python",))]
+    fake.responders["planner"] = lambda r: plan
+    for a in p.agents:
+        if a.adapter.type in ("llm", "handoff"):
+            a.available = False
+    rid = to_contracts(p)
+    p.tick(rid)
+    states = {k: p.store.task(f"{rid}:{k}")["state"] for k in ("T-01", "T-04")}
+    assert sorted(states.values()) == ["READY", "VERIFICATION_PENDING"] or sorted(states.values()) == ["COMPLETED", "READY"]
+    p.tick(rid)
+    p.tick(rid)
+    assert all(p.store.task(f"{rid}:{k}")["state"] == "VERIFICATION_PENDING" for k in ("T-01", "T-04"))
