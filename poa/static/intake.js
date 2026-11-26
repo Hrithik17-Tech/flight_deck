@@ -16,7 +16,8 @@
 
   async function loadEnv() {
     try { Object.assign(ENV, await fetch("/api/me").then((r) => r.json())); } catch { /* defaults */ }
-    try { ENV.formats = await api("/api/formats"); } catch { /* login first */ }
+    if (ENV.auth && !ENV.user) return;               // signed out: formats load after login (no 401 noise)
+    try { const r = await fetch("/api/formats"); if (r.ok) ENV.formats = await r.json(); } catch { /* offline */ }
   }
 
   // ------------------------------------------------------------------ navigation
