@@ -317,3 +317,25 @@ def test_design_tab_explains_failed_checks_and_waiting(tmp_path):
     f = [x for x in p.failures(rid) if x.task_key == "T-01"][0]
     assert "no_network_or_storage_apis" in f.detail and "NOT_TESTED" not in f.detail.split(";")[0]
     assert t["waiting_for"] == []
+
+
+def test_design_metrics_on_the_agents_page(tmp_path):
+    calls = []
+
+    def designer(r):
+        calls.append(r)
+        return designer_output()
+    p, _ = make_design_pipeline(tmp_path, designer)
+    rid = to_contracts(p)
+    p.run_until_idle(rid)
+    p.request_design_changes(rid, "T-01", "Tighter table", "alice")
+    p.run_until_idle(rid)
+    p.accept_task(rid, "T-01", "alice", "ok")
+    from poa import metrics
+    a = next(x for x in metrics.agent_stats(p) if x["id"] == "uiux-design")
+    m = a["design"]
+    assert m["designs"] == 1 and m["approved"] == 1 and m["versions"] == 2
+    assert m["avg_versions_to_approval"] == 2 and m["first_version_approval_rate"] == 0
+    client = TestClient(create_app(p, start_worker=False))
+    assert "design quality" in client.get("/static/app.js").text
+    assert client.get("/api/agents").json()[[x["id"] for x in client.get("/api/agents").json()].index("uiux-design")]["design"]["approved"] == 1

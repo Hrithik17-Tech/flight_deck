@@ -209,5 +209,7 @@
   }
   setRoute(/^#\/subagents$/, subagentsPage, "subagents");
 
-  loadEnv().then(() => { if (location.hash === "#/new" || location.hash === "#/subagents") render(); });
+  loadEnv().then(() => {             // re-render pages that need ENV, but never over the login screen
+    if (!(ENV.auth && !ENV.user) && (location.hash === "#/new" || location.hash === "#/subagents")) render();
+  });
 })();

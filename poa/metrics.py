@@ -141,6 +141,10 @@ def agent_stats(p: Pipeline) -> list[dict]:
         for u in p.store.llm_usage(rid):
             if u["role"] == "executor" and "llm-standin" in stats:
                 stats["llm-standin"]["cost_usd"] += u["cost_usd"]
+    for a in p.agents:                                   # in-process design agent: its model spend is the designer role
+        if a.adapter.type == "design" and a.id in stats:
+            stats[a.id]["design"] = design_stats(p)
+            stats[a.id]["cost_usd"] += stats[a.id]["design"]["cost_usd"]
     out = []
     for s in stats.values():
         d = s.pop("durations")
@@ -158,3 +162,34 @@ def all_failures(p: Pipeline) -> list[dict]:
             out.append({**f.model_dump(mode="json"), "run_title": r["title"], "run_status": r["status"],
                         "open": _open(f, r["status"])})
     return sorted(out, key=lambda x: x["created_at"], reverse=True)
+
+
+def design_stats(p: Pipeline) -> dict:
+    """How the UI/UX design agent performs: approvals, first-version approval rate, iterations, failed checks, spend."""
+    from .contracts import Decision, DecisionKind, DesignVersion
+    designs = approved = first_version = versions = checks_failed = auto_fixes = 0
+    to_approval: list[int] = []
+    cost = 0.0
+    for r in p.store.runs():
+        rid = r["id"]
+        decisions = p.store.get_all(rid, "decision", Decision)
+        for t in p.store.tasks(rid):
+            vs = p.store.get_all(rid, f"design:{t['key']}", DesignVersion)
+            if not vs:
+                continue
+            designs += 1
+            versions += len(vs)
+            checks_failed += sum(v.status == "CHECKS_FAILED" for v in vs)
+            auto_fixes += sum(v.regenerations for v in vs)
+            appr = [d for d in decisions if d.kind == DecisionKind.APPROVED and d.subject.startswith(f"design:{t['key']}@v")]
+            if appr:
+                approved += 1
+                n = int(appr[0].subject.rsplit("@v", 1)[1])
+                shown = [v for v in vs if v.status == "IN_REVIEW" and v.version <= n]   # versions a human reviewed
+                to_approval.append(len(shown))
+                first_version += len(shown) == 1
+        cost += sum(u["cost_usd"] for u in p.store.llm_usage(rid) if u["role"] == "designer")
+    return {"designs": designs, "approved": approved, "versions": versions, "checks_failed": checks_failed,
+            "auto_fixes": auto_fixes, "first_version_approval_rate": round(first_version / approved, 3) if approved else None,
+            "avg_versions_to_approval": round(sum(to_approval) / len(to_approval), 2) if to_approval else None,
+            "cost_usd": round(cost, 4), "cost_per_approved_design": round(cost / approved, 4) if approved else None}

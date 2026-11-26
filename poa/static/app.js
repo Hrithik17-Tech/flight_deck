@@ -635,6 +635,15 @@ async function agentsPage(quiet) {
   const items = agents.filter((a) => a.results).map((a) => ({ label: a.id, value: a.verification_pass_rate || 0, tipExtra: `${a.verified} verified of ${a.results} results` }));
   paint(`<div class="page-head"><div><h1>Agents</h1><div class="muted">Registered executors, how they perform, and what they cost. Other teams register agents with a manifest in <span class="mono">agents/</span>.</div></div></div>
     ${items.length ? chartCard("c-agents", "Verification pass rate by agent", "verified tasks ÷ results returned", hbars(items, fmtPct), items, [{ label: "Agent", get: (r) => r.label }, { label: "Pass rate", get: (r) => fmtPct(r.value), num: true }]) : ""}
+    ${agents.filter((a) => a.design).map((a) => { const m = a.design;
+      return `<section class="card section-gap" aria-labelledby="dm-${esc(a.id)}"><h2 id="dm-${esc(a.id)}">${esc(a.name)} — design quality</h2>
+      <p class="muted small">Approval of a design is a human decision, so this agent is measured by how quickly people approve what it proposes.</p>
+      <div class="grid kpis four" style="margin:0">${kpiTile("Designs", fmtNum(m.designs), `${fmtNum(m.versions)} versions in total`)}
+        ${kpiTile("Approved", `${fmtNum(m.approved)}<span class="of"> / ${fmtNum(m.designs)}</span>`, "approved by a person")}
+        ${kpiTile("Approved on first version", fmtPct(m.first_version_approval_rate), "no change request needed")}
+        ${kpiTile("Versions to approval", m.avg_versions_to_approval == null ? "—" : esc(m.avg_versions_to_approval), "average reviewed versions")}
+        ${kpiTile("Failed preview checks", fmtNum(m.checks_failed), `${fmtNum(m.auto_fixes)} automatic fixes`)}
+        ${kpiTile("Design spend", fmtUsd(m.cost_usd), `${fmtUsd(m.cost_per_approved_design)} per approved design`)}</div></section>`; }).join("")}
     <section class="card section-gap"><div class="table-wrap"><table><thead><tr><th>Agent</th><th>Adapter</th><th>Capabilities</th><th class="num">Results</th><th class="num">Verified</th><th class="num">Failed verif.</th><th class="num">Agent failures</th><th class="num">Blocked</th><th class="num">Avg duration</th><th class="num">Model cost</th></tr></thead><tbody>
     ${agents.map((a) => `<tr><td style="min-width:220px"><strong>${esc(a.name)}</strong> ${a.test_only ? `<span class="badge warning" data-icon="⚑">test only</span>` : ""} ${a.available ? "" : `<span class="badge" data-icon="–">disabled</span>`}<div class="muted small mono">${esc(a.id)} v${esc(a.version)}</div><div class="muted small">${esc(a.description)}</div></td>
       <td>${esc(a.adapter)}</td><td>${a.capabilities.map((c) => `<span class="tag">${esc(c)}</span>`).join("")}</td><td class="num">${a.results}</td><td class="num">${a.verified}</td><td class="num">${a.failed_verification}</td><td class="num">${a.agent_failed}</td><td class="num">${a.blocked}</td>
