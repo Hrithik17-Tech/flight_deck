@@ -175,8 +175,13 @@ class ExecutionMixin:
             attempt = row["attempts"] + 1
             contract = self._contract(rid, row["key"], row["contract_version"])
             try:
-                self.workspaces.ensure_base(rid, run["project_root"])
-                ws, base_ref = self.workspaces.create_attempt(rid, row["key"], attempt)
+                if agent.execution_mode == "read_only":
+                    # read-only agents (e.g. the design agent) never write: no git worktree (none exists on serverless
+                    # hosts); they read the project folder itself, if there is one
+                    ws, base_ref = run["project_root"] or "", ""
+                else:
+                    self.workspaces.ensure_base(rid, run["project_root"])
+                    ws, base_ref = self.workspaces.create_attempt(rid, row["key"], attempt)
             except WorkspaceError as e:
                 self.store.log_event(rid, f"task:{row['key']}", "orchestrator", f"workspace error: {e}")
                 continue
@@ -372,9 +377,12 @@ class ExecutionMixin:
     def _accept(self, rid: str, row: dict, contract: TaskContract, v: Verification, actor: str, reason: str,
                 evidence: dict) -> None:
         try:
-            ws = Path(contract.workspace)
-            self.workspaces.commit_attempt(ws, f"{row['key']} attempt {row['attempts']}: {contract.title}")
-            head = self.workspaces.merge(rid, row["key"], row["attempts"], f"POA: {row['key']} verified ({v.status.value})")
+            if contract.execution_mode == "read_only":          # nothing was written: nothing to commit or merge
+                head = ""
+            else:
+                ws = Path(contract.workspace)
+                self.workspaces.commit_attempt(ws, f"{row['key']} attempt {row['attempts']}: {contract.title}")
+                head = self.workspaces.merge(rid, row["key"], row["attempts"], f"POA: {row['key']} verified ({v.status.value})")
         except WorkspaceError as e:
             self.store.transition_task(row["id"], TaskState.FAILED, "orchestrator", str(e)[:400], {"category": "EXECUTION"})
             self._record_failure(rid, row["key"], row["attempts"], FailureCategory.EXECUTION, "integration failed",
@@ -641,6 +649,14 @@ class ExecutionMixin:
         project's earlier approved design decisions. Raises when an approval does not match the stored version."""
         from .contracts import PlannedCriterion, VerificationMethod
         if contract.type == TaskType.UI_DESIGN:
+            # the version an iteration builds on comes from the store (local disk is scratch space on serverless hosts)
+            from .design import design_dir
+            base = [v for v in self.design_versions(rid, key) if v.status == "IN_REVIEW"]
+            current = design_dir(self.home, rid, key) / "current.json"
+            if base:
+                current.write_text(base[-1].model_dump_json(), encoding="utf-8")
+            elif current.exists():
+                current.unlink()
             known = [k for k in self.knowledge.list(self.store.run(rid)["project_id"], kind="design_decision")
                      if k["status"] == "ACTIVE" and k["provenance"] == "USER_CONFIRMED"
                      and not k["source"].startswith(f"{rid}:")][-10:]          # the project's design language so far

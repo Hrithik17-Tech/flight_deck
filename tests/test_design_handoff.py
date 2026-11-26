@@ -151,3 +151,31 @@ def test_rendered_compliance_of_a_changed_static_page(tmp_path):
     wide = {c.name: c for c in render_file(ws, "web/wide.html", widths=(390,)).checks}
     assert wide["no_horizontal_overflow"].status == "FAIL" and wide["accessibility_basics"].status == "FAIL"
     assert render_file(ws, "../outside.html").checks[0].status == "NOT_TESTED"   # never leaves the workspace
+
+
+def test_design_review_works_without_git_or_persistent_disk(tmp_path, monkeypatch):
+    """Serverless hosts (Vercel) have no git binary and no persistent disk: the read-only design agent needs neither."""
+    import shutil
+    import poa.engine.workspace as wsmod
+    monkeypatch.setattr(wsmod, "GIT", ["git-binary-that-does-not-exist"])
+    monkeypatch.setenv("POA_SERVERLESS", "1")
+    calls = []
+
+    def designer(r):
+        calls.append(r)
+        return designer_output() if len(calls) == 1 else designer_output(level="POLISH", changes=["Tighter table"])
+    p, _ = make_design_pipeline(tmp_path, designer)
+    for a in p.agents:                                                # as poa.cli.build() does on serverless hosts
+        if a.adapter.type in ("llm", "handoff"):
+            a.available = False
+    rid = to_contracts(p)
+    p.run_until_idle(rid)
+    assert p.store.task(f"{rid}:T-01")["state"] == "VERIFICATION_PENDING"
+    shutil.rmtree(tmp_path / "designs")                               # a fresh function instance: scratch disk is empty
+    p.request_design_changes(rid, "T-01", "Make the table tighter", "alice", scope="POLISH")
+    p.run_until_idle(rid)
+    assert '<previous_version number="1"' in calls[-1].user            # the base came from the store, not the disk
+    assert [v.version for v in p.design_versions(rid, "T-01")] == [1, 2]
+    p.accept_task(rid, "T-01", "alice", "ok")
+    assert p.store.task(f"{rid}:T-01")["state"] == "VERIFIED"           # no git commit/merge for a read-only agent
+    assert p.store.get(rid, "contract:T-01", TaskContract).execution_mode == "read_only"
