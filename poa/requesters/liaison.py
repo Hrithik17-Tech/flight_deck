@@ -36,6 +36,35 @@ def add_message(p, rid: str, direction: str, type_: str, body: dict, question_id
     return m
 
 
+def run_error(p, rid: str) -> dict | None:
+    """The error that currently stops the run, with a hint a requester can act on; None when the run is fine.
+    Serverless hosts store it as `run_error`; the worker logs it as a run event until the next status change."""
+    if p.store.run(rid)["status"] in TERMINAL:          # a finished or cancelled request is not stuck
+        return None
+    msg = (p._latest_dict(rid, "run_error") or {}).get("message", "")
+    if not msg:
+        for e in reversed(p.store.events(rid)):
+            if e["subject"] != "run":
+                continue
+            if e.get("to_state"):
+                break                                  # a status change after the error: it is resolved
+            if (e.get("reason") or "").startswith("error:"):
+                msg = e["reason"][6:].strip()
+                break
+    if not msg:
+        return None
+    low = msg.lower()
+    if "insufficient_quota" in low or "credit" in low or "quota" in low:
+        hint = "The model provider account has no credits. The POA owner must add credits; then call /step again."
+    elif "ratelimit" in low or "429" in low or "rate limit" in low:
+        hint = "The model provider is rate-limiting POA. Wait a minute, then call /step again (back off between calls)."
+    elif "timeout" in low or "connection" in low:
+        hint = "POA could not reach the model provider. Call /step again in a minute."
+    else:
+        hint = "POA stopped on an internal error. The POA owner can see details in the dashboard; /step retries it."
+    return {"message": msg[:500], "hint": hint}
+
+
 def question_view(p, rid: str, base_url: str = "") -> list[Question]:
     """All questions ever asked, with their current status: open (still needed), answered, or closed."""
     msgs = messages(p, rid)
@@ -68,6 +97,12 @@ def sync(p, rid: str, base_url: str = "") -> None:
         for q in open_questions(p, rid, base):
             if q.id not in asked:
                 add_message(p, rid, "outbound", "question", q.model_dump(mode="json"), q.id)
+        err = run_error(p, rid)
+        last_err = next((m.body.get("error") for m in reversed(msgs) if m.type == "notice" and "error" in m.body), None)
+        if err and err["message"] != last_err:              # tell the requester once per distinct error
+            add_message(p, rid, "outbound", "notice", {"error": err["message"], "hint": err["hint"]})
+        elif not err and last_err:
+            add_message(p, rid, "outbound", "notice", {"error": "", "hint": "resolved: the request is moving again"})
         status = p.store.run(rid)["status"]
         last = next((m.body.get("status") for m in reversed(msgs) if m.type == "status"), None)
         if status != last:

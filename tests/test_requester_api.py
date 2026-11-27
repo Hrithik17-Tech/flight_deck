@@ -134,3 +134,22 @@ def test_fail_closed_auth_idempotency_and_ssrf(api, monkeypatch):
     assert unclear.status_code == 404
     monkeypatch.setenv("POA_API_CLIENTS", "")
     assert c.get("/v1/requests", headers=H_A).status_code == 503                           # never open when unconfigured
+
+
+def test_requester_sees_why_a_request_is_stuck(api):
+    """A failing model call (e.g. provider out of credits) must be visible to the requester, not a silent status."""
+    p, c, hooks = api
+    rid = c.post("/v1/requests", headers=H_A, json={**REQ, "deliverables": ["plan"],
+                                                     "callback_url": "https://hooks.team-a.example/poa"}).json()["request_id"]
+    p.store.put(rid, "run_error", {"message": "LLMTransient: Error code: 429 - insufficient_quota: You have no credits remaining"})
+    v = c.get(f"/v1/requests/{rid}", headers=H_A).json()
+    assert v["error"]["message"].startswith("LLMTransient") and "no credits" in v["error"]["hint"]
+    notices = [m for m in c.get(f"/v1/requests/{rid}/messages", headers=H_A).json() if m["type"] == "notice"]
+    assert len(notices) == 1 and notices[0]["body"]["hint"].startswith("The model provider account has no credits")
+    c.get(f"/v1/requests/{rid}", headers=H_A)                                  # same error: no second notice
+    assert len([m for m in c.get(f"/v1/requests/{rid}/messages", headers=H_A).json() if m["type"] == "notice"]) == 1
+    p.store.put(rid, "run_error", {"message": ""})
+    v = c.get(f"/v1/requests/{rid}", headers=H_A).json()
+    assert v["error"] is None
+    assert any("resolved" in m["body"].get("hint", "") for m in c.get(f"/v1/requests/{rid}/messages", headers=H_A).json())
+    assert any(json.loads(h.content)["event"] == "notice.created" for h in hooks)

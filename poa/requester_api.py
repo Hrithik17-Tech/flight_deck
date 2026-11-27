@@ -72,6 +72,7 @@ def register(app: FastAPI, p, guard, kick) -> None:
         return {"request_id": rid, "external_ref": rq.get("external_ref"), "title": run["title"], "status": run["status"],
                 "created_at": run["created_at"], "updated_at": run["updated_at"], "deliverables": rq.get("deliverables"),
                 "needs_you": any(q.status == "open" for q in qs),
+                "error": liaison.run_error(p, rid),             # what stops the run right now, with an actionable hint
                 "open_questions": [q.model_dump(mode="json") for q in qs if q.status == "open"],
                 "links": {"self": f"{b}/v1/requests/{rid}", "outputs": f"{b}/v1/requests/{rid}/outputs",
                           "questions": f"{b}/v1/requests/{rid}/questions", "answers": f"{b}/v1/requests/{rid}/answers",
