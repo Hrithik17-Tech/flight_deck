@@ -105,6 +105,7 @@ class ExecutionMixin:
             summary["dispatched"] = [str(p) for p in self.dispatch(rid, defer)]
             summary["collected_after_dispatch"] = self.collect(rid)      # inline (llm) agents answer immediately
             summary["status"] = self._completion(rid)
+            self._requester_sync(rid)                       # design reviews / blocked tasks become requester questions
         except LLMPending as p:
             self.store.set_run_status(rid, self.store.run(rid)["status"], reason="waiting for model response",
                                       waiting_for=str(p.request_path))
@@ -350,6 +351,11 @@ class ExecutionMixin:
         failing = dv.blocking_failures
         dv.status = "CHECKS_FAILED" if failing and enforce else "IN_REVIEW"
         self.store.put(rid, f"design:{key}", dv)
+        for w, rel in dv.screenshots.items():             # keep the rendered images (scratch disk may vanish)
+            f = self.home / rel
+            if f.is_file():
+                from .requesters.packager import store_image
+                store_image(self, rid, key, dv.version, int(w), f.read_bytes())
         if dv.status == "IN_REVIEW":                       # the base of the next iteration
             from .design import design_dir
             (design_dir(self.home, rid, key) / "current.json").write_text(dv.model_dump_json(), encoding="utf-8")
@@ -368,6 +374,15 @@ class ExecutionMixin:
                              {"preview_sha256": dv.preview_sha256})
         return Verification(**base, status=VerificationStatus.NOT_VERIFIABLE, checks=checks, criteria=criteria,
                             missing_evidence=[], warnings=warns)
+
+    def _requester_sync(self, rid: str) -> None:
+        if not self.settings(rid).get("requester_api"):
+            return
+        try:
+            from .requesters.liaison import sync
+            sync(self, rid)
+        except Exception as e:  # never let the requester channel break orchestration
+            self.store.log_event(rid, "requester", "liaison", f"sync failed: {type(e).__name__}: {str(e)[:300]}")
 
     def design_versions(self, rid: str, key: str) -> list[DesignVersion]:
         return self.store.get_all(rid, f"design:{key}", DesignVersion)

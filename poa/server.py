@@ -606,6 +606,8 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
     # ------------------------------------------------------------------ UI
     from .design_api import register as register_design              # UI/UX design review (preview, feedback)
     register_design(app, p, actor, guard, kick)
+    from .requester_api import register as register_requester_api   # external requesters: /v1 (own client auth)
+    register_requester_api(app, p, guard, kick)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

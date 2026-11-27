@@ -101,4 +101,9 @@ def overview(p) -> dict:
     models = [{**m, **model_stats(m["roles"], m["purposes"])} for m in MODEL_SUBAGENTS]
     delivery = [{**d, **(model_stats(d["roles"], d["purposes"]) if d.get("roles") else {}),
                  **({"verdicts": dict(task_verdicts)} if d["id"] == "task-verifier" else {})} for d in DELIVERY_SUBAGENTS]
-    return {"parsers": parsers, "verifiers": verifiers, "models": models, "delivery": delivery}
+    try:                                   # layer 4, owned by the requester API module (optional)
+        from .requesters import REQUESTER_SUBAGENTS
+        requester = [dict(x) for x in REQUESTER_SUBAGENTS]
+    except ImportError:
+        requester = []
+    return {"parsers": parsers, "verifiers": verifiers, "models": models, "delivery": delivery, "requester": requester}

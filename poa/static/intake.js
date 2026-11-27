@@ -204,7 +204,11 @@
         ${s.models.map((m) => row([`<strong>${esc(m.name)}</strong><div class="mono small muted">${esc(m.id)}</div>`, `<span class="small">${esc(m.does)}</span>`, `<span class="small">${esc(m.checked_by)}</span>`, modelStats(m)])).join("")}</tbody></table></div></section>
       <section class="card" style="margin-top:14px"><h2>Layer 3 · Delivery</h2><div class="table-wrap"><table><thead><tr><th>Sub-agent</th><th>What it does</th><th>Checked by</th><th>Record</th></tr></thead><tbody>
         ${s.delivery.map((m) => row([`<strong>${esc(m.name)}</strong><div class="mono small muted">${esc(m.id)}</div>`, `<span class="small">${esc(m.does)}</span>`, `<span class="small">${esc(m.checked_by)}</span>`,
-          m.verdicts ? Object.entries(m.verdicts).map(([k, n]) => `${badge(k)} ${n}`).join(" ") || `<span class="muted small">no results yet</span>` : `<span class="muted small">deterministic</span>`])).join("")}</tbody></table></div></section>`;
+          m.verdicts ? Object.entries(m.verdicts).map(([k, n]) => `${badge(k)} ${n}`).join(" ") || `<span class="muted small">no results yet</span>` : `<span class="muted small">deterministic</span>`])).join("")}</tbody></table></div></section>
+      ${(s.requester || []).length ? `<section class="card" style="margin-top:14px"><h2>Layer 4 · Requester liaison</h2><p class="muted small">Talks to other teams' users and agents through the requester API: questions out, answers and requests in.</p>
+        <div class="table-wrap"><table><thead><tr><th>Sub-agent</th><th>What it does</th><th>Checked by</th><th>Record</th></tr></thead><tbody>
+        ${s.requester.map((m) => row([`<strong>${esc(m.name || m.id)}</strong><div class="mono small muted">${esc(m.id)}</div>`, `<span class="small">${esc(m.does || "")}</span>`,
+          `<span class="small">${esc(m.checked_by || "—")}</span>`, Object.entries(m).filter(([k, v]) => typeof v === "number").map(([k, v]) => stat(v, esc(k.replaceAll("_", " ")))).join(" · ") || `<span class="muted small">—</span>`])).join("")}</tbody></table></div></section>` : ""}`;
     if (!quiet) autoRefresh(subagentsPage, 10000);
   }
   setRoute(/^#\/subagents$/, subagentsPage, "subagents");
