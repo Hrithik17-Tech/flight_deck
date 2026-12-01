@@ -153,3 +153,21 @@ def test_requester_sees_why_a_request_is_stuck(api):
     assert v["error"] is None
     assert any("resolved" in m["body"].get("hint", "") for m in c.get(f"/v1/requests/{rid}/messages", headers=H_A).json())
     assert any(json.loads(h.content)["event"] == "notice.created" for h in hooks)
+
+
+def test_dpdp_rights_request_is_never_sent_to_the_requester(api):
+    """A data-subject rights request blocking Gate A goes to a person at POA: hidden from the requester, no override."""
+    from poa.contracts import RequirementSet
+    from poa.requesters.composer import open_questions
+    p, c, _ = api
+    rid = c.post("/v1/requests", headers=H_A, json={**REQ, "deliverables": ["plan"]}).json()["request_id"]
+    p.advance(rid)
+    assert p.store.run(rid)["status"] == "AWAITING_CLARIFICATION"
+    rs = p.store.get(rid, "requirements", RequirementSet)
+    rs.clarification_reasons = [*rs.clarification_reasons, "DPDP_RIGHTS_REQUEST: S2-001 asks to erase an employee's data"]
+    p.store.put(rid, "requirements", rs)
+    q = next(x for x in open_questions(p, rid) if x.kind.value == "clarification")
+    assert q.options == ["answer"] and q.context["handled_by_poa"]
+    assert not any("DPDP_RIGHTS_REQUEST" in r for r in q.context["blocking_reasons"])
+    bad = _answer(c, rid, q.id, answer={"decision": "proceed_with_assumptions", "reason": "skip"})
+    assert bad.status_code == 422 and p.store.run(rid)["status"] == "AWAITING_CLARIFICATION"

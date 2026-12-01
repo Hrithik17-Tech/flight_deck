@@ -160,9 +160,18 @@ JSON parser, and a `.json` that is really a Jira issue goes to the ticket parser
 | csv-parser / xlsx-parser | CSV/TSV backlogs, Excel workbooks (every sheet) |
 | xml-parser | XML, ReqIF; entity declarations are refused |
 | html-parser | web pages and wiki exports (Confluence, Notion) |
+| pptx-parser / odt-parser | PowerPoint decks (presentation order, speaker notes), OpenDocument text |
 | transcript-parser | WebVTT, SRT, "Name: text" |
 | email-parser / ticket-parser | `.eml`, Jira/GitHub issue JSON |
 | image-vision | screenshots and whiteboards, through the vision model; the output is marked model-derived |
+
+Scanned PDF pages (no text layer) are transcribed by the vision sub-agent during analysis. Their segments are listed as
+model-derived, so they can never be the verbatim proof for a CONFIRMED requirement.
+
+**Parsing benchmark:** `poa eval --parsing`, `GET /api/evals/parsing`, or the Sub-agents page. It runs 20 deterministic
+cases: every format, plus damaged uploads (UTF-16, Windows-1252, Windows line endings, byte-order mark, a wrong or
+missing extension). Each case checks routing, the verifier verdict, coverage, and that key requirement sentences stay
+whole in one segment.
 
 **Structured formats** (JSON, YAML, CSV, Excel, XML) share one record walker:
 - Long text values (statements) become their own segments, so the analyst can quote them verbatim.
@@ -185,6 +194,125 @@ or re-uploads the file. Every original is kept by sha256 and can be downloaded f
   extracted requirement covers it.
 
 The **Sub-agents** page shows every specialist, its verifier and its track record.
+
+## Existing projects without a local folder
+
+A run can scan the existing code base from:
+- **a .zip upload:** New run form, `project_zip`, or `project_archive` in `/api/intake`;
+- **a public GitHub repository:** `project_repo` / `--project-repo`, or a line `Project: https://github.com/owner/repo`
+  in a requirements e-mail.
+
+How archives are handled:
+- **Storage:** the archive is stored once in the database. It is extracted read-only into POA's scratch space, and
+  re-extracted when that space has been wiped (as on Vercel).
+- **Extraction is defensive:** no absolute paths, no `..`, no symlinks; limits on size, file count and expansion ratio.
+- **GitHub only:** POA only contacts api.github.com and codeload.github.com.
+- **Evidence names the snapshot:** `github:<commit>` or `zip:<sha>`.
+
+## E-mail intake
+
+Requirements often arrive by e-mail. The e-mail reader & triage sub-agent decides what each message is:
+
+| Kind | What POA does |
+|---|---|
+| new_requirement | starts a run; the body and every attachment go through the parser sub-agents |
+| clarification | a reply in a run's thread (`[RUN-xxxxxx]` in the subject) while it waits: answers Gate A |
+| change_request | a reply after planning that changes something: delta analysis and Gate B |
+| comment | kept on the run's activity log |
+| auto_reply / bulk | out-of-office, bounces, newsletters: ignored |
+| needs_review | held in the Inbox until a human starts a run from it |
+
+The reply's quoted history and signature are stripped first. Every message is processed **exactly once**: it is claimed
+by Message-ID, so provider retries and parallel pollers cannot double-process it.
+
+E-mail can never approve anything. A From header can be forged, so plan and design approvals stay in the dashboard or
+the authenticated requester API. The redactor runs on every e-mail before a model sees it.
+
+There are three ways to connect a mailbox:
+- **IMAP polling:** set `POA_IMAP_HOST`, `POA_IMAP_USER` and `POA_IMAP_PASSWORD`, plus optionally `POA_IMAP_FOLDER` and
+  `POA_IMAP_POLL_SECONDS`.
+  - Local server: it polls by itself.
+  - Hosted: a scheduler calls `POST /api/inbound/email/poll` with `Authorization: Bearer $CRON_SECRET`.
+  - CLI: `poa mail poll`.
+- **Inbound webhook:** point SendGrid Inbound Parse (raw), Mailgun (store and forward, MIME), Postmark or any raw-MIME
+  sender at `POST /api/inbound/email?token=$POA_INBOUND_EMAIL_TOKEN`. The endpoint is closed until the token is set.
+- **Files:** upload `.eml` files, or run `poa mail import message.eml`.
+
+Other settings:
+- `POA_EMAIL_ALLOWED_SENDERS="@company.com,partner@x.com"` limits who may create or change runs.
+- With `POA_SMTP_HOST`, `POA_SMTP_USER`, `POA_SMTP_PASSWORD` and `POA_SMTP_FROM`, POA answers e-mail requesters in their
+  thread. It sends the Gate A questions, "plan ready" and "completed". A reply to those e-mails is routed back to the run.
+
+## Shared sub-agents (for every agent)
+
+Every sub-agent is a shared service in the hub (`poa/hub.py`):
+- **Who calls it:** POA's own pipeline, the design agent, the requester liaison and other teams' agents all use the
+  same sub-agents.
+- **What it tracks:** the same limits and the same live statistics, visible on the Sub-agents page.
+
+| Sub-agent | Does |
+|---|---|
+| format-router, document-parser, parse-verifier | read any supported file and verify the parse |
+| redactor | credentials always redacted; personal data reported (redacted with `POA_REDACT_PII=1`) |
+| email-reader | raw e-mail → thread, new text, attachments, triage |
+| deduplicator | repeated or conflicting requirements, within a run and against earlier runs of the project |
+| quote-checker, requirement-coverage | verbatim-quote checks; "states a need but is not covered" |
+| project-profile, code-search | the run's existing project (folder or archive), with evidence |
+| prioritizer | explained task order |
+| requirement-extractor, image-transcriber | model sub-agents, with their outputs validated |
+
+**Calling a sub-agent**
+- REST: `POST /api/hub/{id}` with `{"input": {...}, "priority": 0-100, "idempotency_key": "..."}`.
+- MCP: `POST /mcp` (`initialize`, `tools/list`, `tools/call`).
+- In Python: `pipeline.hub.invoke(id, payload, caller="agent:name")`.
+- Agents authenticate with `Authorization: Bearer $POA_AGENT_TOKEN` and name themselves with `X-POA-Agent`.
+
+**Many requests at once**
+- Each sub-agent has a fixed number of slots. Extra requests queue by priority, with aging, so low priority never starves.
+- Waiting is bounded: a saturated sub-agent answers 429 "busy" instead of hanging.
+- Identical calls with the same idempotency key run once.
+- The work runs in the caller's thread, so no shared pool can starve itself.
+
+**Race conditions and deadlocks**
+- Artifact versions are written with retry on conflict.
+- Task state changes are compare-and-swap: two workers can never both dispatch the same task.
+- Knowledge supersession is compare-and-swap.
+- SQLite runs in WAL mode with a busy timeout.
+- Every run step holds the run's lock plus a database lease, so it is safe across threads, processes and serverless
+  instances.
+- Locks are always taken one per thread and with timeouts. Human actions on a busy run get 409 after 20 s instead of
+  waiting forever.
+- A call made inside a sub-agent never queues, so wait cycles cannot form.
+- E-mail and mailbox polling are exactly-once: Message-ID claims, plus a polling lease.
+
+**Prioritisation:** when there are more READY tasks than parallel slots, the prioritiser orders them by:
+- business priority (MUST > SHOULD > COULD);
+- critical path (how many tasks wait on this one, and the longest chain);
+- fail-fast on risk;
+- an early start for tasks that end at a human review;
+- proof tasks first;
+- aging, so nothing starves;
+- retry damping.
+
+Every score comes with its reasons, shown in the run's "Next up" card.
+
+## Handoffs to the rest of the TDRF pipeline
+
+POA hands each next agent its input in the shape that agent expects:
+- **Architecture Agent:** `GET /api/runs/{id}/handoff/architecture.md`.
+- **Jira / Build Agent:** `GET /api/runs/{id}/handoff/jira.json`.
+- **Coding agent:** `GET /api/runs/{id}/handoff/context/{task}.md`.
+- **Flight Control:** `GET /api/runs/{id}/handoff`.
+- **People:** `GET /api/runs/{id}/handoff/readback.md`.
+
+Before Gate A, three more sub-agents check the analysis:
+- the DPDP guard;
+- the requirement-quality checker;
+- the requester's own open questions (Mochi request cards).
+
+Agents can also call the fence check and the knowledge-graph lookup directly.
+
+Contracts, mappings and open items: [docs/architecture/02-pipeline-integration.md](docs/architecture/02-pipeline-integration.md).
 
 ## Hosted version (Vercel)
 
@@ -247,6 +375,10 @@ non-functional and out-of-scope requirements. They are graded deterministically,
 | `poa/contracts/` | All schemas: sources, requirements, project/gap, plan, task contract, agent manifest/result, verification, failures, decisions |
 | `poa/intake/` | Parser sub-agents and router (`parsers.py`), normalization with anchors, parse verifier (`verify_parse.py`), prompt-injection detection |
 | `poa/subagents.py` | Registry of all sub-agents, their verifiers and live statistics |
+| `poa/hub.py`, `poa/hub_api.py`, `poa/skills/` | Shared sub-agent hub (slots, priority queue, single-flight, REST + MCP), the deterministic sub-agents (redactor, e-mail triage, deduplicator, prioritiser) and their registry |
+| `poa/mail.py` | E-mail intake (IMAP, inbound webhook, .eml), exactly-once processing, replies in the thread |
+| `poa/intel/archive.py` | Existing projects as a .zip or public GitHub repository (safe extraction) |
+| `poa/evals_parsing.py` | Parsing benchmark |
 | `index.py`, `vercel.json`, `requirements.txt` | Hosted (Vercel) entry point and configuration |
 | `poa/intel/` | Read-only project scanner: tech stack, symbols, routes, SQL objects, evidence search |
 | `poa/analysis/` | Prompts (Analyst, Planner) and deterministic validators |

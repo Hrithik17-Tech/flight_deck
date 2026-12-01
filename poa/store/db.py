@@ -114,6 +114,20 @@ leases = Table("leases", md,                   # one orchestration step per run 
                Column("until", Float, nullable=False))
 
 
+mail_log = Table("mail_log", md,               # every e-mail POA received, processed at most once (Message-ID)
+                 Column("message_id", String(300), primary_key=True),
+                 Column("received_at", String(40), nullable=False),
+                 Column("claimed_at", Float, nullable=False),
+                 Column("channel", String(40), nullable=False),          # imap | webhook | upload
+                 Column("sender", String(300), nullable=False),
+                 Column("subject", Text, nullable=False),
+                 Column("status", String(30), nullable=False),           # processing | done | held | ignored | rejected | error
+                 Column("kind", String(40), nullable=False, default=""),
+                 Column("run_id", String(40), nullable=False, default=""),
+                 Column("detail", Text, nullable=False, default=""),
+                 Column("raw_sha256", String(64), nullable=False, default=""))
+
+
 def db_url(url: str) -> str:
     """Accept the URLs hosting platforms hand out (postgres://..., postgresql://...) and pick the psycopg 3 driver."""
     if url.startswith("postgres://"):
@@ -131,6 +145,35 @@ class NotFound(Exception):
     pass
 
 
+class ConcurrentUpdate(Exception):
+    """Another writer changed the same row first; the caller's view is stale."""
+
+
+RETRIES = 6
+
+
+def _retry(fn):
+    """Optimistic concurrency: re-run a write that lost a race (unique-version clash or compare-and-swap miss).
+    Bounded, with jittered backoff, so contention never turns into a livelock."""
+    import random
+    import time as _t
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    def wrapper(*a, **k):
+        for attempt in range(RETRIES):
+            try:
+                return fn(*a, **k)
+            except (IntegrityError, ConcurrentUpdate, OperationalError) as e:
+                if isinstance(e, OperationalError) and "locked" not in str(e).lower() and "deadlock" not in str(e).lower():
+                    raise
+                if attempt == RETRIES - 1:
+                    raise
+                _t.sleep(random.uniform(0.005, 0.03) * (2 ** attempt))
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
 class Store:
     def __init__(self, url: str):
         url = db_url(url)
@@ -138,6 +181,15 @@ class Store:
              "connect_args": {"prepare_threshold": None}}     # pooled endpoints (PgBouncer) forbid prepared statements
         self.on_status = None              # optional callback(run_id, old, new, reason), e.g. notifications
         self.engine: Engine = create_engine(url, future=True, **args)
+        if url.startswith("sqlite") and ":memory:" not in url:
+            from sqlalchemy import event
+
+            @event.listens_for(self.engine, "connect")
+            def _sqlite_pragmas(dbapi_conn, _):      # readers never block the writer; waits are bounded
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA journal_mode=WAL")
+                cur.execute("PRAGMA busy_timeout=30000")
+                cur.close()
         md.create_all(self.engine)
 
     # ------------------------------------------------------------ raw sources
@@ -151,6 +203,40 @@ class Store:
         with self.engine.connect() as c:
             row = c.execute(select(blobs.c.filename, blobs.c.data).where(blobs.c.sha256 == sha)).first()
         return (row[0], bytes(row[1])) if row else None
+
+    # ------------------------------------------------------------ e-mail (exactly-once processing by Message-ID)
+    def mail_claim(self, message_id: str, channel: str, sender: str, subject: str, raw_sha256: str,
+                   stale_after: float = 600) -> bool:
+        """True if this caller now owns the message. A second delivery of the same message (provider retry, two
+        pollers) gets False, unless an earlier attempt died mid-way more than `stale_after` seconds ago."""
+        import time
+        from sqlalchemy.exc import IntegrityError
+        t = time.time()
+        try:
+            with self.engine.begin() as c:
+                c.execute(mail_log.insert().values(message_id=message_id, received_at=now(), claimed_at=t, channel=channel,
+                                                   sender=sender[:300], subject=subject[:2000], status="processing",
+                                                   kind="", run_id="", detail="", raw_sha256=raw_sha256))
+            return True
+        except IntegrityError:
+            with self.engine.begin() as c:
+                return c.execute(update(mail_log).where(mail_log.c.message_id == message_id,
+                                                        mail_log.c.status.in_(("processing", "error")),
+                                                        mail_log.c.claimed_at < t - stale_after)
+                                 .values(claimed_at=t, status="processing")).rowcount == 1
+
+    def mail_update(self, message_id: str, **fields) -> None:
+        with self.engine.begin() as c:
+            c.execute(update(mail_log).where(mail_log.c.message_id == message_id).values(**fields))
+
+    def mail_get(self, message_id: str) -> dict | None:
+        with self.engine.connect() as c:
+            row = c.execute(select(mail_log).where(mail_log.c.message_id == message_id)).mappings().first()
+        return dict(row) if row else None
+
+    def mail_list(self, limit: int = 200) -> list[dict]:
+        with self.engine.connect() as c:
+            return [dict(r) for r in c.execute(select(mail_log).order_by(mail_log.c.claimed_at.desc()).limit(limit)).mappings()]
 
     # ------------------------------------------------------------ leases (serverless: no in-process lock is shared)
     def try_lease(self, rid: str, owner: str, seconds: float) -> bool:
@@ -205,6 +291,7 @@ class Store:
             self.on_status(rid, cur["status"], status, reason)
 
     # ------------------------------------------------------------ artifacts
+    @_retry
     def put(self, rid: str, kind: str, obj: BaseModel | dict) -> int:
         data = obj.model_dump(mode="json") if isinstance(obj, BaseModel) else obj
         with self.engine.begin() as c:
@@ -266,16 +353,22 @@ class Store:
             raise NotFound(f"task {tid} not found")
         return dict(row)
 
+    @_retry
     def transition_task(self, tid: str, to: TaskState, actor: str, reason: str,
                         evidence: dict | None = None, **updates: Any) -> None:
-        """The only way a task changes state: validated against the state machine, logged atomically."""
+        """The only way a task changes state: validated against the state machine, logged atomically. The update is a
+        compare-and-swap on the state that was validated, so two workers can never both move the same task (the
+        loser re-reads and is re-validated against the new state, which usually rejects it)."""
         with self.engine.begin() as c:
             row = c.execute(select(tasks).where(tasks.c.id == tid).with_for_update()).mappings().first()
             if row is None:
                 raise NotFound(f"task {tid} not found")
             frm = TaskState(row["state"])
             check_transition(frm, to)
-            c.execute(tasks.update().where(tasks.c.id == tid).values(state=to.value, updated_at=now(), **updates))
+            done = c.execute(tasks.update().where(tasks.c.id == tid, tasks.c.state == frm.value)
+                             .values(state=to.value, updated_at=now(), **updates)).rowcount
+            if done != 1:
+                raise ConcurrentUpdate(f"task {tid} changed while moving {frm.value} -> {to.value}")
             c.execute(events.insert().values(run_id=row["run_id"], subject=f"task:{row['key']}", from_state=frm.value,
                                              to_state=to.value, actor=actor, reason=reason, evidence=evidence or {},
                                              ts=now()))
@@ -322,6 +415,7 @@ class KnowledgeStore:
     def __init__(self, store: "Store"):
         self.engine = store.engine
 
+    @_retry
     def write(self, project_id: str, kind: str, key: str, statement: str, provenance: str, source: str,
               data: dict | None = None) -> str:
         with self.engine.begin() as c:
@@ -349,8 +443,10 @@ class KnowledgeStore:
                 status = "HYPOTHESIS"                                    # an inference never displaces a fact
             else:
                 status, supersede = "ACTIVE", True
-            if supersede:
-                c.execute(knowledge.update().where(knowledge.c.id == current["id"]).values(status="SUPERSEDED"))
+            if supersede:                                                # compare-and-swap: one writer wins
+                if c.execute(knowledge.update().where(knowledge.c.id == current["id"], knowledge.c.status == "ACTIVE")
+                             .values(status="SUPERSEDED")).rowcount != 1:
+                    raise ConcurrentUpdate(f"knowledge {key} changed concurrently")
             c.execute(knowledge.insert().values(project_id=project_id, kind=kind, key=key, statement=statement,
                                                 data=data or {}, provenance=provenance, source=source, version=version,
                                                 status=status, created_at=now()))

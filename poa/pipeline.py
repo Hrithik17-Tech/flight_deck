@@ -61,25 +61,67 @@ class Pipeline(ExecutionMixin):
         if self.knowledge is None:
             self.knowledge = KnowledgeStore(self.store)
 
+    @property
+    def hub(self):
+        """The shared sub-agent hub (poa.hub): POA itself, the design agent, the requester liaison and remote agents
+        all call the same sub-agents through it."""
+        h = self.__dict__.get("_hub")
+        if h is None:
+            from .hub import Hub
+            h = self.__dict__.setdefault("_hub", Hub(self))      # setdefault: one hub even if two threads race here
+        return h
+
+    def _parse_files(self, files: list[Path], first_no: int, caller: str) -> list[SourceDocument]:
+        """Parse uploads in parallel through the document-parser sub-agent (bounded by its slots); order is kept."""
+        raw = self.home / "raw"
+        jobs = [(f, first_no + i) for i, f in enumerate(files)]
+        if len(jobs) <= 1:
+            return [self.hub.run("document-parser", lambda f=f, n=n: load_source(f, n, raw), caller) for f, n in jobs]
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(jobs)), thread_name_prefix="poa-parse") as ex:
+            futs = [ex.submit(self.hub.run, "document-parser", (lambda f=f, n=n: load_source(f, n, raw)), caller)
+                    for f, n in jobs]
+            return [fu.result() for fu in futs]
+
+    def _redact(self, docs: list[SourceDocument], caller: str) -> list[SourceDocument]:
+        """Credentials (and PII when POA_REDACT_PII=1) never reach a model: redacted in the stored segments; the
+        untouched original stays in the raw store."""
+        from .skills.redact import redact_documents
+        return self.hub.run("redactor", lambda: redact_documents(docs)[0], caller)
+
     # ================================================================ phase 1-2: intake & normalization
     def start(self, title: str, files: list[Path], texts: list[str], project_root: Path | None,
               project_id: str = "", approval_mode: str | None = None, test_command: str | None = None,
               channel: str = "cli", requester: str = "", text_kind: SourceKind = SourceKind.TEXT,
-              db_url_env: str = "") -> str:
+              db_url_env: str = "", project_archive=None) -> str:
+        """`project_archive` (poa.intel.archive.ProjectArchive): the existing project as a .zip or GitHub download,
+        used instead of `project_root` where POA cannot read the user's disk."""
         if not files and not texts:
             raise WorkflowError("at least one source file or text is required")
+        if project_archive is not None:
+            if project_root is not None:
+                raise WorkflowError("give either a project folder or a project archive, not both")
+            project_root = self._unpack_project(project_archive.sha256, project_archive.data)
+            self.store.put_blob(project_archive.sha256, f"{project_archive.name}.zip", project_archive.data)
+            project_id = project_id or project_archive.name
         project_id = project_id or (project_root.name if project_root else "new-project")
         mode = most_restrictive(self.policy.approval_mode, self.policy.project_modes.get(project_id), approval_mode)
         rid = self.store.create_run(title, project_id, str(project_root.resolve()) if project_root else "", mode)
         raw = self.home / "raw"
-        docs = [load_source(f, i, raw) for i, f in enumerate(files, 1)]
+        try:
+            docs = self._parse_files(files, 1, f"poa:intake:{rid}")
+        except Exception:
+            self.store.set_run_status(rid, "CANCELLED", reason="a source could not be read")
+            raise
         docs += [text_source(t, len(docs) + i, raw, title=f"{channel} input {i}", kind=text_kind)
                  for i, t in enumerate(texts, 1)]
+        verification = self._ingest(rid, docs)                 # verify the parse on the unredacted text
+        docs = self._redact(docs, f"poa:intake:{rid}")
         self.store.put(rid, "sources", SourceSet(documents=docs))
-        verification = self._ingest(rid, docs)
         root = str(project_root.resolve()) if project_root else ""
         self.store.put(rid, "run_settings", {
             "channel": channel, "requester": requester, "db_url_env": db_url_env,   # env var NAME only, never the URL
+            **({"project_archive": project_archive.describe()} if project_archive is not None else {}),
             "test_command": detect_test_command(root) if test_command is None else test_command,
             "max_parallel": self.policy.max_parallel, "max_run_cost_usd": self.policy.max_run_cost_usd})
         warn = [f"{d.id}: {w}" for d in docs for w in d.warnings]
@@ -94,6 +136,29 @@ class Pipeline(ExecutionMixin):
                                   + (f"; warnings: {warn}" if warn else ""))
         return rid
 
+    def _unpack_project(self, sha: str, data: bytes) -> Path:
+        from .intel.archive import ArchiveError, extract
+        dest = self.home / "projects" / sha[:16]
+        if not dest.is_dir():
+            try:
+                extract(data, dest)
+            except ArchiveError as e:
+                raise WorkflowError(f"project archive: {e}")
+        return dest
+
+    def materialize_project(self, rid: str) -> None:
+        """Re-create an archived project's files when the scratch disk was wiped (serverless hosts, restarts)."""
+        arch = self.settings(rid).get("project_archive")
+        if not arch:
+            return
+        dest = self.home / "projects" / arch["sha256"][:16]
+        if dest.is_dir():
+            return
+        blob = self.store.get_blob(arch["sha256"])
+        if blob is None:
+            raise WorkflowError("the project archive of this run is missing from the store")
+        self._unpack_project(arch["sha256"], blob[1])
+
     def _ingest(self, rid: str, docs: list[SourceDocument]):
         """Keep every raw source in the store (the local disk may be ephemeral) and verify every parser sub-agent's
         output independently. The verification is versioned with the sources."""
@@ -104,7 +169,7 @@ class Pipeline(ExecutionMixin):
             if path and path.is_file():
                 raw[d.sha256] = path.read_bytes()
                 self.store.put_blob(d.sha256, d.metadata.get("filename", d.title), raw[d.sha256])
-        verification = verify_documents(docs, raw)
+        verification = self.hub.run("parse-verifier", lambda: verify_documents(docs, raw), f"poa:intake:{rid}")
         self.store.put(rid, "intake_verification", verification)
         return verification
 
@@ -148,12 +213,24 @@ class Pipeline(ExecutionMixin):
     # ================================================================ phase 3 + gate A
     def _analyse(self, rid: str) -> None:
         docs = self.store.get(rid, "sources", SourceSet).documents
+        if any(d.kind == SourceKind.PDF and d.metadata.get("scanned_pages") and not d.metadata.get("scans_transcribed")
+               for d in docs):
+            from .intake.normalize import extract_pdf_scans
+            out = []
+            for d in docs:
+                data = self.raw_bytes(d) if d.kind == SourceKind.PDF and d.metadata.get("scanned_pages") \
+                    and not d.metadata.get("scans_transcribed") else None
+                out.append(extract_pdf_scans(d, data, self.llm, rid) if data else d)
+            docs = self._redact(out, f"poa:scan:{rid}")
+            self.store.put(rid, "sources", SourceSet(documents=docs))
+            self._ingest(rid, docs)
         if any(d.kind == SourceKind.IMAGE and not d.segments for d in docs):
             from .intake.normalize import extract_image
             for d in docs:
                 if d.kind == SourceKind.IMAGE and not d.segments:
                     self.raw_bytes(d)
             docs = [extract_image(d, self.llm, rid) if d.kind == SourceKind.IMAGE and not d.segments else d for d in docs]
+            docs = self._redact(docs, f"poa:vision:{rid}")
             self.store.put(rid, "sources", SourceSet(documents=docs))
             self._ingest(rid, docs)
         previous = self.store.get(rid, "requirements", RequirementSet)
@@ -167,7 +244,7 @@ class Pipeline(ExecutionMixin):
                                      output=RequirementAnalysis)
             delta_issues = []
         analysis, issues = validate_requirements(analysis, docs)
-        issues = [*delta_issues, *issues]
+        issues = [*delta_issues, *issues, *self._duplicate_issues(rid, analysis)]
         version = self.store.next_version(rid, "requirements")
         draft = RequirementSet(run_id=rid, version=version, based_on_version=previous.version if previous else None,
                                source_document_ids=[d.id for d in docs], analysis=analysis, issues=issues,
@@ -181,6 +258,9 @@ class Pipeline(ExecutionMixin):
                                          for m in suppressed)]
         reasons += [f"{i.subject}: {i.message}" for i in issues
                     if i.severity == Severity.ERROR and i.code in ("NO_REQUIREMENTS", "DUPLICATE_REQUIREMENT_KEY")]
+        extra_issues, extra_reasons = self._specialist_checks(rid, docs, analysis, answers)
+        draft.issues = [*draft.issues, *extra_issues]
+        reasons += extra_reasons
         draft.clarification_needed, draft.clarification_reasons = bool(reasons), reasons
         self.store.put(rid, "requirements", draft)
         if previous is not None:
@@ -191,6 +271,99 @@ class Pipeline(ExecutionMixin):
             self.store.set_run_status(rid, "REQUIREMENTS_ACCEPTED",
                                       reason=f"Gate A passed: {len(analysis.requirements)} requirement(s)")
 
+    def _specialist_checks(self, rid: str, docs, analysis, answers) -> tuple[list[ValidationIssue], list[str]]:
+        """Sub-agents that review the analysis before Gate A: DPDP guard, requirement quality, and the requester's own
+        open questions (Mochi request cards). A question a human clarification already answers does not block."""
+        import json as _json
+        from .policy.engine import answered_by
+        from .skills.dpdp import assess_run
+        from .skills.quality import check_all
+        issues: list[ValidationIssue] = []
+        reasons: list[str] = []
+        sev = {"ERROR": Severity.ERROR, "WARNING": Severity.WARNING, "INFO": Severity.INFO}
+
+        def gate(question: str, subject: str, code: str):
+            sid = answered_by(question, answers)
+            if sid:
+                issues.append(ValidationIssue(severity=Severity.INFO, code="QUESTION_ALREADY_ANSWERED",
+                                              message=f"{code}: {question[:200]}", subject=subject,
+                                              action_taken=f"not blocking: answered by {sid}"))
+            else:
+                reasons.append(f"{subject}: {question}")
+
+        try:
+            dpdp = self.hub.run("dpdp-guard", lambda: assess_run(docs, analysis), f"poa:analysis:{rid}")
+            self.store.put(rid, "dpdp", dpdp)
+            for f in dpdp["findings"]:
+                issues.append(ValidationIssue(severity=sev[f["severity"]], code=f["code"], message=f["message"],
+                                              subject=f["subject"], action_taken="Gate A question" if f["gate"] else
+                                              "reported (DPDP guard)"))
+                if f["gate"]:
+                    gate(f["message"], f["code"], f["code"])
+        except Exception as e:  # noqa: BLE001 - a guard failure is reported, never silently ignored
+            issues.append(ValidationIssue(severity=Severity.WARNING, code="DPDP_GUARD_FAILED", message=str(e)[:300],
+                                          subject="dpdp", action_taken="review personal-data handling by hand"))
+        try:
+            quality = self.hub.run("requirement-quality", lambda: check_all(analysis), f"poa:analysis:{rid}")
+            self.store.put(rid, "quality", quality)
+            for q in quality["requirements"]:
+                for f in q["findings"]:
+                    if f["severity"] == "WARNING":
+                        issues.append(ValidationIssue(severity=Severity.WARNING, code=f"QUALITY_{f['code']}",
+                                                      message=f"{f['message']}. {f['question']}", subject=q["key"],
+                                                      action_taken="clarify, or accept as an assumption"))
+        except Exception:  # noqa: BLE001 - quality is advice
+            pass
+        for d in docs:
+            qs = d.metadata.get("open_questions")
+            if not qs:
+                continue
+            for i, q in enumerate(_json.loads(qs), 1):
+                gate(f"{q} (asked by the requester in {d.id})", f"{d.id}-Q{i}", "REQUESTER_QUESTION")
+        return issues, reasons
+
+    def _duplicate_issues(self, rid: str, analysis) -> list[ValidationIssue]:
+        """Deduplicator sub-agent: requirements that repeat each other in this run, or repeat / contradict what an
+        earlier run of the same project already asked for (needs arriving twice, e.g. meeting + e-mail)."""
+        from .skills.dedupe import compare
+        from .contracts import RequirementSet as _RS
+        try:
+            def work():
+                mine = [{"id": r.key, "text": f"{r.title}. {r.description} {' '.join(r.business_rules)}"}
+                        for r in analysis.requirements]
+                inside = compare(mine)
+                run = self.store.run(rid)
+                earlier = []
+                for r in self.store.runs():
+                    if r["id"] == rid or r["project_id"] != run["project_id"] or r["status"] == "CANCELLED":
+                        continue
+                    rs = self.store.get(r["id"], "requirements", _RS)
+                    if rs is not None:
+                        earlier += [{"id": x.key, "text": f"{x.title}. {x.description} {' '.join(x.business_rules)}",
+                                     "source": r["id"]} for x in rs.analysis.requirements]
+                return inside, (compare(mine, earlier) if earlier else [])
+            inside, across = self.hub.run("deduplicator", work, f"poa:analysis:{rid}")
+        except Exception:  # noqa: BLE001 - deduplication is advice; it never blocks the analysis
+            return []
+        out = []
+        for d in inside:
+            if d["kind"] == "duplicate":
+                out.append(ValidationIssue(severity=Severity.WARNING, code="POSSIBLE_DUPLICATE_REQUIREMENT",
+                                           message=f"{d['a']} and {d['b']} look like the same requirement "
+                                                   f"(similarity {d['similarity']})", subject=d["a"],
+                                           action_taken="review: merge them or make the difference explicit"))
+        for d in across[:10]:
+            if d["kind"] == "overlap":
+                continue
+            conflict = d["kind"] == "conflicting_numbers"
+            out.append(ValidationIssue(
+                severity=Severity.WARNING if conflict else Severity.INFO,
+                code="CONFLICTS_WITH_EARLIER_RUN" if conflict else "REPEATS_EARLIER_RUN",
+                message=f"{d['a']} {'differs in numbers from' if conflict else 'repeats'} {d['b']} of {d['b_source']} "
+                        f"(similarity {d['similarity']}{', numbers ' + str(d['numbers']) if conflict else ''})",
+                subject=d["a"], action_taken="check whether this is already delivered or planned in that run"))
+        return out
+
     def clarify(self, rid: str, answers: str, actor: str) -> None:
         """Answers become a CLARIFICATION source (traceable like any document) and trigger re-analysis."""
         self._expect(rid, {"AWAITING_CLARIFICATION", "REQUIREMENTS_ACCEPTED", "GAP_ANALYSED", "AWAITING_PLAN_APPROVAL",
@@ -198,8 +371,9 @@ class Pipeline(ExecutionMixin):
         sources = self.store.get(rid, "sources", SourceSet)
         doc = text_source(answers, len(sources.documents) + 1, self.home / "raw",
                           title=f"clarification by {actor}", kind=SourceKind.CLARIFICATION)
-        self.store.put(rid, "sources", SourceSet(documents=[*sources.documents, doc]))
         self._ingest(rid, [*sources.documents, doc])
+        [doc] = self._redact([doc], f"poa:clarify:{rid}")
+        self.store.put(rid, "sources", SourceSet(documents=[*sources.documents, doc]))
         self._decide(rid, "requirements", DecisionKind.ANSWERED, actor, f"{len(doc.segments)} clarification segment(s)")
         project = self.store.run(rid)["project_id"]
         for seg in doc.segments:
@@ -219,12 +393,13 @@ class Pipeline(ExecutionMixin):
         docs = list(sources.documents)
         first_change_doc = len(docs) + 1
         raw = self.home / "raw"
-        for f in files or []:
-            docs.append(load_source(f, len(docs) + 1, raw))
+        new = self._parse_files(list(files or []), len(docs) + 1, f"poa:change:{rid}")
         if text.strip():
-            docs.append(text_source(text, len(docs) + 1, raw, title=f"change request by {actor}", kind=SourceKind.CLARIFICATION))
+            new.append(text_source(text, len(docs) + len(new) + 1, raw, title=f"change request by {actor}",
+                                   kind=SourceKind.CLARIFICATION))
+        self._ingest(rid, [*docs, *new])
+        docs += self._redact(new, f"poa:change:{rid}")
         self.store.put(rid, "sources", SourceSet(documents=docs))
-        self._ingest(rid, docs)
         reqs = self.store.get(rid, "requirements", RequirementSet)
         plan = self.store.get(rid, "plan", Plan)
         settings = self.settings(rid)
@@ -365,8 +540,13 @@ class Pipeline(ExecutionMixin):
     def _gap(self, rid: str) -> None:
         run = self.store.run(rid)
         reqs = self.store.get(rid, "requirements", RequirementSet)
+        self.materialize_project(rid)
         root = Path(run["project_root"]) if run["project_root"] else None
         profile, index = scan_project(root)
+        arch = self.settings(rid).get("project_archive")
+        if arch and index is not None:          # name the exact snapshot that was scanned
+            profile = profile.model_copy(update={"revision": f"github:{arch['commit']}" if arch.get("commit")
+                                                 else f"zip:{arch['sha256'][:12]}"})
         db_env = self.settings(rid).get("db_url_env", "")
         if db_env and index is not None:
             import os

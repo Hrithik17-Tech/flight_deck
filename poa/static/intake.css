@@ -23,3 +23,8 @@
 .flow-step.check { border-color: var(--good, #2f9e6a); }
 .flow-arrow { color: var(--neutral, #888); }
 @media (max-width: 700px) { .flow-arrow { display: none; } .flow-step { flex: 1 1 140px; } .file-list li { grid-template-columns: 1fr auto; } }
+.project-src { border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); padding: 10px 12px; margin: 0 0 12px; min-width: 0; }
+.project-src legend { padding: 0 6px; font-weight: 600; }
+.project-src .field { margin-top: 8px; }
+.kpi .muted.small { overflow-wrap: anywhere; }
+.kpi .value.small { font-size: var(--t-md, 1rem); overflow-wrap: anywhere; }

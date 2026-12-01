@@ -33,6 +33,7 @@ from .pipeline import Pipeline, SourceSet, WorkflowError
 from .report import build_report
 
 STATIC = Path(__file__).parent / "static"
+LEASE_SECONDS = 330                     # a stage (one model call) always finishes well inside this
 STAGE_STATUSES = {"INTAKE_DONE", "REQUIREMENTS_ACCEPTED", "GAP_ANALYSED", "PLAN_APPROVED"}
 EXEC_STATUSES = {"CONTRACTS_ISSUED", "EXECUTING"}
 CHANNEL_KIND = {"mochi": SourceKind.TEXT, "chat": SourceKind.TEXT, "granola": SourceKind.TRANSCRIPT,
@@ -50,6 +51,8 @@ class IntakeRequest(BaseModel):
     text: str = ""                      # free text (chat, notes, transcript)
     data: Any = None                    # structured requirements as JSON (any shape: list, object, export)
     files: list[IntakeFile] = []        # documents in any supported format
+    project_archive: IntakeFile | None = None   # the existing project as a .zip (for gap analysis)
+    project_repo: str = ""              # or a public GitHub repository URL
     project_path: str = ""
     requester: str = ""
     approval_mode: str | None = None
@@ -107,11 +110,18 @@ class Worker:
     def stop(self):
         self._stop.set()
 
-    def step(self, rid: str) -> None:
+    def step(self, rid: str, wait: float = 60.0) -> None:
         """One orchestration step. State changes happen under the run lock; slow in-process agent executions run
         after the lock is released, so human actions on the run are never stuck behind a model call."""
         jobs: list = []
-        with self.lock_for(rid):
+        lock = self.lock_for(rid)
+        if not lock.acquire(timeout=wait):     # bounded wait: a busy run is retried by the next tick, never forever
+            return
+        owner = f"worker-{os.getpid()}-{threading.get_ident()}"
+        try:
+            # the in-process lock covers this process; the database lease covers other POA processes on the same DB
+            if not self.p.store.try_lease(rid, owner, LEASE_SECONDS):
+                return
             try:
                 status = self.p.store.run(rid)["status"]
                 if status in STAGE_STATUSES:
@@ -122,6 +132,10 @@ class Worker:
                 self.errors.pop(rid, None)
             except Exception as e:  # keep the worker alive; surface the error on the run
                 self._error(rid, e)
+            finally:
+                self.p.store.release_lease(rid, owner)
+        finally:
+            lock.release()
         for job in jobs:                       # each slow agent job runs on its own; the run keeps ticking meanwhile
             fut = self.jobs_pool.submit(self._run_job, rid, *job)
             with self._meta:
@@ -189,7 +203,7 @@ def _sign(name: str, token: str) -> str:
 
 
 SERVERLESS_UPLOAD_LIMIT = 4_000_000     # Vercel functions accept request bodies up to 4.5 MB
-LEASE_SECONDS = 330
+GUARD_WAIT_SECONDS = 20                 # a human action waits at most this long for a busy run, then gets 409
 
 
 def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
@@ -232,7 +246,8 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         path = request.url.path
-        if users and path.startswith("/api/") and not path.startswith(OPEN) and not (callback_open and path.endswith("/result")):
+        from .hub_api import agent_token_ok
+        if users and path.startswith("/api/") and not path.startswith(OPEN) and not (callback_open and path.endswith("/result"))                 and not path.startswith("/api/inbound/")                 and not ((path.startswith("/api/hub") or "/handoff" in path) and agent_token_ok(request)):
             user = session_user(request)
             if not user:
                 return JSONResponse({"detail": "login required"}, status_code=401)
@@ -245,7 +260,7 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
         return {"auth": bool(users), "user": session_user(request) if users else None,
                 "mode": "serverless" if serverless else "worker",
                 "max_upload_bytes": SERVERLESS_UPLOAD_LIMIT if serverless else 25_000_000,
-                "project_scan": not serverless}
+                "project_scan": not serverless, "project_archive": True}
 
     @app.post("/api/login")
     def login(request: Request, body: dict = Body(...)):
@@ -282,8 +297,13 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
         rid = a[0] if a and isinstance(a[0], str) and a[0].startswith("RUN-") else None
         try:
             if rid:
-                with worker.lock_for(rid):
+                lock = worker.lock_for(rid)
+                if not lock.acquire(timeout=GUARD_WAIT_SECONDS):      # bounded wait: no request hangs forever
+                    raise HTTPException(409, f"{rid} is busy (a model call is in progress); try again in a moment")
+                try:
                     return fn(*a)
+                finally:
+                    lock.release()
             return fn(*a)
         except WorkflowError as e:
             raise HTTPException(409, str(e))
@@ -391,6 +411,12 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
             out += [{k: v for k, v in u.items() if k != "response"} | {"run_title": r["title"]} for u in p.store.llm_usage(r["id"])]
         return sorted(out, key=lambda x: x["ts"], reverse=True)
 
+    @app.get("/api/evals/parsing")
+    def parsing_eval():
+        """Deterministic parsing benchmark of the parser sub-agents and the parse verifier (no model, ~1 s)."""
+        from .evals_parsing import run_parsing_eval
+        return run_parsing_eval()
+
     @app.get("/api/evals")
     def evals():
         d = p.home / "evals"
@@ -414,12 +440,26 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
             paths.append(dest)
         return paths
 
+    def project_archive(zip_name: str, zip_data: bytes | None, repo: str):
+        """The existing project as an uploaded .zip or a public GitHub repository (works on every host)."""
+        from .intel.archive import ArchiveError, from_github, from_upload
+        try:
+            if zip_data and repo.strip():
+                raise HTTPException(400, "give either a project .zip or a GitHub URL, not both")
+            if zip_data:
+                return from_upload(zip_data, zip_name or "project.zip")
+            if repo.strip():
+                return from_github(repo.strip())
+        except ArchiveError as e:
+            raise HTTPException(422, f"project: {e}")
+        return None
+
     def check_project_path(project_path: str) -> Path | None:
         if not project_path.strip():
             return None
         if serverless:
-            raise HTTPException(400, "this hosted POA has no access to local project folders; start the run from a "
-                                     "local POA to analyse an existing code base")
+            raise HTTPException(400, "this hosted POA has no access to local project folders; upload the project as a "
+                                     ".zip or give its GitHub URL instead")
         root = Path(project_path)
         if not root.is_dir():
             raise HTTPException(400, f"project path not found: {project_path}")
@@ -457,11 +497,16 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
     @app.post("/api/runs")
     async def create_run(request: Request, title: str = Form(...), project_path: str = Form(""),
                          text: str = Form(""), approval_mode: str = Form(""), test_command: str = Form(""),
-                         files: list[UploadFile] = File(default=[]), x_poa_actor: str | None = Header(None)):
+                         files: list[UploadFile] = File(default=[]), project_zip: UploadFile | None = File(None),
+                         project_repo: str = Form(""), x_poa_actor: str | None = Header(None)):
         paths = save_uploads([(f.filename, await f.read()) for f in files if f.filename])
         root = check_project_path(project_path)
-        rid = guard(p.start, title, paths, [text] if text.strip() else [], root, "", approval_mode or None,
-                    test_command or None, "dashboard", actor(x_poa_actor))
+        archive = project_archive(project_zip.filename if project_zip else "",
+                                  await project_zip.read() if project_zip and project_zip.filename else None, project_repo)
+        if root and archive:
+            raise HTTPException(400, "give either a project folder or a project archive, not both")
+        rid = guard(lambda *a: p.start(*a, project_archive=archive), title, paths, [text] if text.strip() else [], root,
+                    "", approval_mode or None, test_command or None, "dashboard", actor(x_poa_actor))
         kick(rid)
         return {"run_id": rid}
 
@@ -482,8 +527,18 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
             items.append((f"{req.source.lower() or 'api'}-payload.json",
                           json.dumps(req.data, indent=1, ensure_ascii=False).encode("utf-8")))
         kind = CHANNEL_KIND.get(req.source.lower(), SourceKind.TEXT)
-        rid = guard(p.start, req.title, save_uploads(items), [req.text] if req.text.strip() else [], root, "",
-                    req.approval_mode, req.test_command, req.source.lower(), req.requester, kind)
+        zip_data = None
+        if req.project_archive is not None:
+            try:
+                zip_data = base64.b64decode(req.project_archive.content_base64, validate=True)
+            except ValueError:
+                raise HTTPException(422, "project_archive.content_base64 is not valid base64")
+        archive = project_archive(req.project_archive.filename if req.project_archive else "", zip_data, req.project_repo)
+        if root and archive:
+            raise HTTPException(400, "give either project_path or a project archive, not both")
+        rid = guard(lambda *a: p.start(*a, project_archive=archive), req.title, save_uploads(items),
+                    [req.text] if req.text.strip() else [], root, "", req.approval_mode, req.test_command,
+                    req.source.lower(), req.requester, kind)
         kick(rid)
         out = {"run_id": rid, "status": p.store.run(rid)["status"], "status_url": f"/api/runs/{rid}"}
         if serverless:
@@ -517,6 +572,7 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
         if not p.store.try_lease(rid, owner, LEASE_SECONDS):
             return {"status": status, "busy": True, "more": True}
         try:
+            p.materialize_project(rid)                 # the scratch disk does not survive between invocations
             if status in STAGE_STATUSES:
                 p.advance(rid, max_steps=1)
             elif status in EXEC_STATUSES:
@@ -604,6 +660,8 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
         return {"ok": True}
 
     # ------------------------------------------------------------------ UI
+    from .hub_api import register as register_hub                    # shared sub-agents (REST + MCP) and e-mail intake
+    register_hub(app, p, worker, session_user, users, serverless, start_poller=start_worker)
     from .design_api import register as register_design              # UI/UX design review (preview, feedback)
     register_design(app, p, actor, guard, kick)
     from .requester_api import register as register_requester_api   # external requesters: /v1 (own client auth)

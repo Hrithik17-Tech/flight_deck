@@ -73,6 +73,13 @@ def _check_quotes(quotes: list[SourceQuote], seg_text: dict[str, str], subject: 
     return kept
 
 
+def model_derived(docs: list[SourceDocument]) -> set[str]:
+    """Segments whose text a model produced (vision on images or scanned PDF pages): never verbatim proof."""
+    out = {s.id for d in docs if d.metadata.get("derived_by") for s in d.segments}
+    out |= {sid for d in docs for sid in d.metadata.get("derived_segments", "").split(",") if sid}
+    return out
+
+
 def validate_requirements(a: RequirementAnalysis, docs: list[SourceDocument]) -> tuple[RequirementAnalysis, list[ValidationIssue]]:
     a = a.model_copy(deep=True)
     issues: list[ValidationIssue] = []
@@ -86,7 +93,7 @@ def validate_requirements(a: RequirementAnalysis, docs: list[SourceDocument]) ->
         issues.append(_issue(Severity.ERROR, "DUPLICATE_REQUIREMENT_KEY", f"{k} is used more than once", k))
     known = set(keys)
 
-    derived = {s.id for d in docs if d.metadata.get("derived_by") for s in d.segments}
+    derived = model_derived(docs)
     for o in a.objectives:
         o.source_quotes = _check_quotes(o.source_quotes, seg_text, o.id, issues)
         if o.confidence == Confidence.CONFIRMED and o.source_quotes and all(q.segment_id in derived for q in o.source_quotes):
@@ -98,7 +105,6 @@ def validate_requirements(a: RequirementAnalysis, docs: list[SourceDocument]) ->
             issues.append(_issue(Severity.WARNING, "UNSUPPORTED_CONFIRMED", "objective has no valid source quote",
                                  o.id, "confidence CONFIRMED -> SPECULATIVE"))
 
-    derived = {s.id for d in docs if d.metadata.get("derived_by") for s in d.segments}
     contradicted = {k for c in a.contradictions for k in c.requirement_keys}
     for r in a.requirements:
         r.source_quotes = _check_quotes(r.source_quotes, seg_text, r.key, issues)

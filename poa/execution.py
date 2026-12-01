@@ -148,12 +148,25 @@ class ExecutionMixin:
                     out.append(f"{r['id']}:{row['key']}")
         return out
 
+    def _by_priority(self, rid: str, rows: list[dict]) -> list[dict]:
+        """Order task rows by the prioritiser sub-agent's score. Ordering only: it never changes which tasks may run,
+        and if scoring fails the original order is kept (a prioritiser bug must not stop delivery)."""
+        try:
+            from .skills.prioritize import prioritize_run
+            ranked = self.hub.run("prioritizer", lambda: prioritize_run(self.store, rid), f"poa:dispatch:{rid}")
+            rank = {t["key"]: i for i, t in enumerate(ranked)}
+        except Exception as e:  # noqa: BLE001
+            self.store.log_event(rid, "run", "prioritiser", f"priority scoring failed, using plan order: {e}"[:500])
+            return rows
+        return sorted(rows, key=lambda r: rank.get(r["key"], len(rank)))
+
     def dispatch(self, rid: str, defer: list | None = None) -> list[Path]:
         self._expect(rid, ACTIVE_RUN)
         run = self.store.run(rid)
         cfg = self.settings(rid)
         agent_by = {a.id: a for a in self.agents}
         rows = self.store.tasks(rid)
+        rows = self._by_priority(rid, rows)     # most valuable READY work first when slots are scarce
         running = sum(1 for t in rows if t["state"] in (TaskState.DISPATCHED.value, TaskState.RUNNING.value))
         limit = int(cfg.get("max_parallel", self.policy.max_parallel))
         cost_cap = float(cfg.get("max_run_cost_usd", self.policy.max_run_cost_usd))

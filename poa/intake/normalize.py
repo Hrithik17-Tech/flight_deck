@@ -98,6 +98,70 @@ def extract_image(doc: SourceDocument, llm, run_id: str) -> SourceDocument:
     return doc.model_copy(update={"segments": b.segments, "metadata": meta, "warnings": warns})
 
 
+MAX_SCANNED_PAGES = 20
+
+
+def _page_jpeg(page) -> bytes | None:
+    """The largest JPEG image on a PDF page, as stored (scanners write DCT-encoded page images). No decoding, so no
+    imaging library is needed; other image encodings are reported instead of guessed."""
+    try:
+        xobjs = page["/Resources"]["/XObject"].get_object()
+    except (KeyError, TypeError, AttributeError):
+        return None
+    best = None
+    for name in xobjs:
+        obj = xobjs[name].get_object()
+        if obj.get("/Subtype") != "/Image":
+            continue
+        filt = obj.get("/Filter")
+        filters = [str(f) for f in filt] if isinstance(filt, list) else [str(filt)]
+        if filters == ["/DCTDecode"]:
+            raw = obj._data
+            if best is None or len(raw) > len(best):
+                best = raw
+    return best
+
+
+def extract_pdf_scans(doc: SourceDocument, data: bytes, llm, run_id: str) -> SourceDocument:
+    """Transcribe the pages of a PDF that have no text layer (scans) with the vision role. The new segments are
+    model-derived: listed in `derived_segments`, so validators never treat them as verbatim proof."""
+    import base64
+    from pypdf import PdfReader
+    pages = [int(p) for p in doc.metadata.get("scanned_pages", "").split(",") if p][:MAX_SCANNED_PAGES]
+    if not pages:
+        return doc
+    reader = PdfReader(io.BytesIO(data))
+    no = int(doc.id.split("-")[1])
+    b = _Builder(no, doc.id, doc.title, segments=list(doc.segments))
+    derived, warns = [], [w for w in doc.warnings if "vision sub-agent transcribes it" not in w]
+    for pno in pages:
+        img = _page_jpeg(reader.pages[pno - 1])
+        if img is None or len(img) > MAX_IMAGE_BYTES:
+            warns.append(f"page {pno} has no text and its image cannot be transcribed (not JPEG, or too large); "
+                         "read it manually")
+            continue
+        out = llm.call(run_id=run_id, role="vision", purpose=f"image transcription {doc.id} p.{pno}",
+                       system=VISION_SYSTEM, user=f"Page {pno} of {doc.title} (scanned). Transcribe it.",
+                       output=ImageExtraction, images=[("image/jpeg", base64.b64encode(img).decode())])
+        before = len(b.segments)
+        for r in out.regions:
+            b.add(r.text, f"{doc.title} > p.{pno} (scanned) > {r.region} (model-derived)", [f"page {pno}", "scanned"],
+                  page=pno)
+        derived += [s.id for s in b.segments[before:]]
+        warns += [f"page {pno} unclear: {u}" for u in out.uncertainties]
+    if len(doc.metadata.get("scanned_pages", "").split(",")) > MAX_SCANNED_PAGES:
+        warns.append(f"only the first {MAX_SCANNED_PAGES} scanned pages were transcribed")
+    meta = {**doc.metadata, "scans_transcribed": "1"}
+    if derived:
+        meta["derived_segments"] = ",".join(filter(None, [doc.metadata.get("derived_segments", ""), *derived]))
+        warns.append(f"{len(derived)} segment(s) from scanned pages were transcribed by a model: confirm important values")
+    flagged = [s.id for s in b.segments if s.id in derived and _INJECTION.search(s.text)]
+    if flagged:
+        meta["suspected_injection"] = ",".join(filter(None, [doc.metadata.get("suspected_injection", ""), *flagged]))
+        warns.append(f"possible prompt injection in {', '.join(flagged)}; treated as data only")
+    return doc.model_copy(update={"segments": b.segments, "metadata": meta, "warnings": warns})
+
+
 def suspected_injections(doc: "SourceDocument") -> list[str]:
     return [s.id for s in doc.segments if _INJECTION.search(s.text)]
 
@@ -192,16 +256,21 @@ def _docx(b: _Builder, data: bytes) -> None:
             b.add("; ".join(pairs), f"{b.title} > table {ti} row {ri}", [f"table {ti}"])
 
 
-def _pdf(b: _Builder, data: bytes) -> None:
+def _pdf(b: _Builder, data: bytes, meta: dict | None = None) -> None:
     from pypdf import PdfReader
     reader = PdfReader(io.BytesIO(data))
+    scanned = []
     for pno, page in enumerate(reader.pages, 1):
         text = page.extract_text() or ""
         if not text.strip():
-            b.warnings.append(f"page {pno} has no extractable text (scanned image? needs OCR/vision)")
+            scanned.append(str(pno))
+            b.warnings.append(f"page {pno} has no extractable text (scanned?): the vision sub-agent transcribes it "
+                              "during analysis")
             continue
         for para_no, chunk in enumerate(re.split(r"\n\s*\n", text), 1):
             b.add(chunk.replace("\n", " "), f"{b.title} > p.{pno} para {para_no}", [f"page {pno}"], page=pno)
+    if scanned and meta is not None:
+        meta["scanned_pages"] = ",".join(scanned)
 
 
 def _transcript(b: _Builder, text: str) -> None:
@@ -305,7 +374,7 @@ def parse_bytes(data: bytes, filename: str, doc_no: int, raw_dir: Path, kind: So
         elif kind == SourceKind.DOCX:
             _docx(b, data)
         elif kind == SourceKind.PDF:
-            _pdf(b, data)
+            _pdf(b, data, meta)
         elif kind == SourceKind.TRANSCRIPT:
             _transcript(b, data.decode("utf-8", errors="replace"))
         elif kind == SourceKind.EMAIL:

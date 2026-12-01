@@ -23,6 +23,8 @@ class SourceKind(str, Enum):
     SPREADSHEET = "SPREADSHEET"       # Excel workbook
     XML = "XML"                       # XML incl. ReqIF exports
     HTML = "HTML"                     # web pages, wiki exports
+    PRESENTATION = "PRESENTATION"     # PowerPoint decks
+    OPENDOCUMENT = "OPENDOCUMENT"     # OpenDocument / LibreOffice text
 
 
 class Segment(Strict):

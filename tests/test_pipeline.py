@@ -111,7 +111,9 @@ def test_end_to_end_workflow(pipeline):
     assert c.approval_status == "APPROVED" and c.risk.value == "MEDIUM"
 
     dispatched = p.dispatch(rid)
-    assert {d.name for d in dispatched} == {"T-01.contract.json", "T-03.contract.json", "T-04.contract.json"}  # max_parallel 3
+    # max_parallel 3, four READY tasks: the prioritiser prefers proving the MUST requirement R-002 (T-05) over the
+    # research for SHOULD R-004 (T-04)
+    assert {d.name for d in dispatched} == {"T-01.contract.json", "T-03.contract.json", "T-05.contract.json"}
     folder = dispatched[0].parent
     good = AgentResult(task_id=f"{rid}:T-01", contract_version=1, agent_id="claude-standin", agent_version="0.1.0",
                        execution_id="X1", status="SUCCESS", summary="designed", detailed_result="...")

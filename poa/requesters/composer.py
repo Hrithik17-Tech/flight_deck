@@ -47,13 +47,20 @@ def open_questions(p, rid: str, base_url: str = "") -> list[Question]:
         items = ([{"id": x.id, "type": "contradiction", "question": x.resolution_question, "detail": x.description} for x in a.contradictions]
                  + [{"id": x.id, "type": "ambiguity", "impact": x.impact.value, "question": x.question, "detail": x.description} for x in a.ambiguities]
                  + [{"id": x.id, "type": "missing", "impact": x.impact.value, "question": x.question, "detail": x.description} for x in a.missing_information])
-        q(id=f"Q-clarify-r{reqs.version}", kind=QuestionKind.CLARIFICATION,
-          prompt="Before planning, POA needs answers to these questions. Answer per item id, or proceed with documented assumptions.",
-          options=["answer", "proceed_with_assumptions"],
-          answer_schema=DECISION(["answer", "proceed_with_assumptions"],
-                                 answers={"type": "object", "additionalProperties": TEXT, "description": "item id -> answer"},
-                                 reason=TEXT),
-          context={"items": items, "blocking_reasons": reqs.clarification_reasons}, subject=f"requirements@v{reqs.version}")
+        # A data-subject rights request (DPDP) is handled by a person at POA, never by the requester: it is not shown
+        # to them, and while it blocks Gate A the requester cannot override the gate with "proceed".
+        rights = [r for r in reqs.clarification_reasons if "DPDP_RIGHTS_REQUEST" in r]
+        visible = [r for r in reqs.clarification_reasons if "DPDP_RIGHTS_REQUEST" not in r]
+        opts = ["answer"] if rights else ["answer", "proceed_with_assumptions"]
+        if items or visible:
+            q(id=f"Q-clarify-r{reqs.version}", kind=QuestionKind.CLARIFICATION,
+              prompt="Before planning, POA needs answers to these questions. Answer per item id"
+                     + (" (a data-rights matter is being handled by the POA team)." if rights else ", or proceed with documented assumptions."),
+              options=opts,
+              answer_schema=DECISION(opts, answers={"type": "object", "additionalProperties": TEXT, "description": "item id -> answer"},
+                                     reason=TEXT),
+              context={"items": items, "blocking_reasons": visible, "handled_by_poa": bool(rights)},
+              subject=f"requirements@v{reqs.version}")
 
     plan = p.store.get(rid, "plan", Plan)
     if status in ("AWAITING_PLAN_APPROVAL", "PLAN_INVALID") and plan:

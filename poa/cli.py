@@ -62,8 +62,19 @@ def build(home: Path | None = None) -> Pipeline:
     agents = load_registry(agents_dir)
     if serverless:      # no local disk, git or interactive handoff on a serverless host: only remote executors
         agents = [a.model_copy(update={"available": False}) if a.adapter.type in ("llm", "handoff") else a for a in agents]
-    return Pipeline(store=store, llm=LLMService(backend, models, store), policy=load_policy(config / "policy.toml"),
-                    agents=agents, home=home)
+    pipeline = Pipeline(store=store, llm=LLMService(backend, models, store), policy=load_policy(config / "policy.toml"),
+                        agents=agents, home=home)
+    from .mail import EmailReplier
+    replier = EmailReplier.from_env(pipeline)          # answers e-mail requesters in their thread (optional)
+    if replier is not None:
+        previous = store.on_status
+
+        def on_status(rid, old, new, reason):
+            if previous:
+                previous(rid, old, new, reason)
+            replier(rid, old, new, reason)
+        store.on_status = on_status
+    return pipeline
 
 
 def _actor() -> str:
@@ -97,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--source", action="append", default=[], type=Path)
     r.add_argument("--text", action="append", default=[])
     r.add_argument("--project", type=Path, help="existing project root (omit for a new project)")
+    r.add_argument("--project-zip", type=Path, help="existing project as a .zip archive")
+    r.add_argument("--project-repo", default="", help="existing project as a public GitHub URL")
     r.add_argument("--project-id", default="")
     r.add_argument("--approval-mode", choices=MODES)
     r.add_argument("--test-command", default=None, help="command POA runs in each task workspace ({python} = POA's python)")
@@ -135,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("eval", help="run the evaluation set against the configured model backend")
     ev.add_argument("--cases", type=Path, default=ROOT / "evals" / "cases")
     ev.add_argument("--only", default=None)
+    ev.add_argument("--parsing", action="store_true", help="run the deterministic parsing benchmark (no model)")
+    ml = sub.add_parser("mail", help="e-mail intake: poll the IMAP mailbox, or import .eml files")
+    ml.add_argument("action", choices=["poll", "import"])
+    ml.add_argument("files", nargs="*", type=Path)
     sub.add_parser("list")
     rep = sub.add_parser("report")
     rep.add_argument("run_id")
@@ -177,8 +194,14 @@ def main(argv: list[str] | None = None) -> int:
     p = build()
     try:
         if args.cmd == "run":
+            from .intel.archive import ArchiveError, from_github, from_upload
+            try:
+                archive = (from_upload(args.project_zip.read_bytes(), args.project_zip.name) if args.project_zip else
+                           from_github(args.project_repo) if args.project_repo else None)
+            except ArchiveError as e:
+                raise WorkflowError(f"project: {e}")
             rid = p.start(args.title, args.source, args.text, args.project, args.project_id, args.approval_mode,
-                          args.test_command, db_url_env=args.db_url_env)
+                          args.test_command, db_url_env=args.db_url_env, project_archive=archive)
             p.advance(rid)
             if args.execute and p.store.run(rid)["status"] in ("CONTRACTS_ISSUED", "EXECUTING"):
                 p.run_until_idle(rid)
@@ -262,6 +285,25 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "knowledge":
             for k in p.knowledge.list(args.project):
                 print(f"{k['status']:10} {k['provenance']:18} {k['kind']:9} {k['key'][:60]:60} <- {k['source']}")
+        elif args.cmd == "mail":
+            from .mail import poll_imap, process_raw
+            if args.action == "poll":
+                print(json.dumps(poll_imap(p), indent=1))
+            else:
+                for f in args.files:
+                    rec = process_raw(p, f.read_bytes(), "upload")
+                    print(f"{f.name}: {rec.get('status')} {rec.get('kind')} {rec.get('run_id') or ''} {rec.get('detail') or ''}")
+                    if rec.get("run_id") and p.store.run(rec["run_id"])["status"] in ("INTAKE_DONE",):
+                        p.advance(rec["run_id"])
+        elif args.cmd == "eval" and args.parsing:
+            from .evals_parsing import run_parsing_eval
+            r = run_parsing_eval()
+            for x in r["results"]:
+                bad = [c for c in x["checks"] if not c["ok"]]
+                print(f"{'PASS' if x['passed'] else 'FAIL'}  {x['id']:28} {x.get('parser') or '-':18} cov={x.get('coverage')}"
+                      + (f"  failed: {bad}" if bad else ""))
+            print(f"{r['passed']}/{r['cases']} cases, {r['checks_passed']}/{r['checks']} checks")
+            return 0 if r["passed"] == r["cases"] else 1
         elif args.cmd == "eval":
             from .evals import run_eval
             print(run_eval(p, args.cases, args.only))

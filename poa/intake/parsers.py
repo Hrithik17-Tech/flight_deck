@@ -101,6 +101,36 @@ def parse_json(b, data: bytes, meta: dict) -> None:
     meta["records"] = str(stats.get("records", 0))
 
 
+CARD_QUESTION_KEYS = ("open_questions", "openQuestions", "questions")
+
+
+def _card(obj) -> dict | None:
+    """A Mochi @pipeline request card: {title, goal, summary, requirements | key_points, open_questions}."""
+    if isinstance(obj, dict) and isinstance(obj.get("card"), dict):
+        obj = obj["card"]
+    if not isinstance(obj, dict):
+        return None
+    keys = {k.lower() for k in obj}
+    if "title" in keys and "goal" in keys and keys & {"summary", "requirements", "key_points", "keypoints", "open_questions"}:
+        return obj
+    return None
+
+
+def parse_mochi_card(b, data: bytes, meta: dict) -> None:
+    obj = json.loads(_decode(data))
+    card = _card(obj) or obj
+    stats: dict = {}
+    walk(b, card, "", [], stats)
+    qs = next((card[k] for k in CARD_QUESTION_KEYS if isinstance(card.get(k), list)), [])
+    qs = [str(q).strip() for q in qs if str(q).strip()]
+    meta["request_card"] = "mochi"
+    if qs:
+        meta["open_questions"] = json.dumps(qs[:20], ensure_ascii=False)     # the requester's own questions: Gate A
+    for k in ("screenshot", "screenshot_path", "source_url", "url", "page_url"):
+        if isinstance(card.get(k), str) and card[k]:
+            meta[k] = card[k][:300]
+
+
 def parse_jsonl(b, data: bytes, meta: dict) -> None:
     n = 0
     stats: dict = {}
@@ -284,6 +314,140 @@ class _HtmlToText(HTMLParser):
             self.out.append(re.sub(r"\s+", " ", data))
 
 
+# ---------------------------------------------------------------------- office XML without extra libraries
+def _ooxml_paragraphs(xml: str) -> list[str]:
+    """Text of each DrawingML paragraph (<a:p>) in reading order; line breaks become spaces."""
+    import html as _html
+    out = []
+    for p in re.findall(r"(?s)<a:p[ >].*?</a:p>|<a:p/>", xml):
+        p = re.sub(r"<a:br\b[^>]*/>", " ", p)
+        text = "".join(_html.unescape(t) for t in re.findall(r"<a:t(?: [^>]*)?>([^<]*)</a:t>", p))
+        if text.strip():
+            out.append(text)
+    return out
+
+
+def _rels(z: zipfile.ZipFile, part: str) -> dict[str, str]:
+    """Relationship id -> target part name for an OOXML part."""
+    folder, name = part.rsplit("/", 1)
+    rel = f"{folder}/_rels/{name}.rels"
+    if rel not in z.namelist():
+        return {}
+    out = {}
+    for rid, target in re.findall(r'<Relationship [^>]*?Id="([^"]+)"[^>]*?Target="([^"]+)"', z.read(rel).decode("utf-8", "replace")):
+        parts = folder.split("/")
+        for seg in target.split("/"):
+            if seg == "..":
+                parts = parts[:-1]
+            elif seg and seg != ".":
+                parts.append(seg)
+        out[rid] = "/".join(parts)
+    return out
+
+
+def slide_parts(z: zipfile.ZipFile) -> list[str]:
+    """Slides in presentation order (presentation.xml), falling back to slide number order."""
+    names = set(z.namelist())
+    order = []
+    if "ppt/presentation.xml" in names:
+        rels = _rels(z, "ppt/presentation.xml")
+        pres = z.read("ppt/presentation.xml").decode("utf-8", "replace")
+        order = [rels[r] for r in re.findall(r'<p:sldId [^>]*?r:id="([^"]+)"', pres) if r in rels and rels[r] in names]
+    if not order:
+        order = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                       key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1)))
+    return order
+
+
+def parse_pptx(b, data: bytes, meta: dict) -> None:
+    z = zipfile.ZipFile(io.BytesIO(data))
+    slides = slide_parts(z)
+    notes_total = 0
+    for no, part in enumerate(slides, 1):
+        paras = _ooxml_paragraphs(z.read(part).decode("utf-8", "replace"))
+        title = paras[0][:80] if paras else ""
+        sec = [f"slide {no}" + (f": {title}" if title else "")]
+        for k, text in enumerate(paras, 1):
+            b.add(text, f"{b.title} > slide {no} > para {k}", sec)
+        notes = [t for r, t in _rels(z, part).items() if "notesSlide" in t and t in z.namelist()]
+        for npart in notes[:1]:
+            nparas = [t for t in _ooxml_paragraphs(z.read(npart).decode("utf-8", "replace")) if not t.strip().isdigit()]
+            for k, text in enumerate(nparas, 1):
+                b.add(text, f"{b.title} > slide {no} > speaker notes para {k}", [*sec, "speaker notes"])
+            notes_total += len(nparas)
+    meta["slides"] = str(len(slides))
+    meta["notes_paragraphs"] = str(notes_total)
+
+
+_ODF_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+_ODF_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+_ODF_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+
+
+def _odf_text(el) -> str:
+    parts = [el.text or ""]
+    for ch in el:
+        tag = ch.tag.split("}")[-1]
+        if tag in ("s", "tab", "line-break"):
+            parts.append(" ")
+        elif tag != "annotation":
+            parts.append(_odf_text(ch))
+        parts.append(ch.tail or "")
+    return "".join(parts)
+
+
+def parse_odt(b, data: bytes, meta: dict) -> None:
+    import xml.etree.ElementTree as ET
+    z = zipfile.ZipFile(io.BytesIO(data))
+    raw = z.read("content.xml")
+    if _ENTITY_DECL.search(raw[:200000]):
+        raise ParseError("document with XML entity declarations is refused")
+    root = ET.fromstring(raw)
+    body = root.find(f"{{{_ODF_OFFICE}}}body/{{{_ODF_OFFICE}}}text")
+    if body is None:
+        raise ParseError("not an OpenDocument text document (no office:text body)")
+    path: list[tuple[int, str]] = []
+    counters = {"para": 0, "tables": 0}
+
+    def names():
+        return [n for _, n in path]
+
+    def walk_block(el):
+        tag = el.tag
+        if tag == f"{{{_ODF_TEXT}}}h":
+            lvl = int(el.get(f"{{{_ODF_TEXT}}}outline-level", "1") or 1)
+            name = _odf_text(el).strip()
+            if name:
+                path[:] = [p for p in path if p[0] < lvl] + [(lvl, name)]
+                counters["para"] = 0
+        elif tag == f"{{{_ODF_TEXT}}}p":
+            text = _odf_text(el).strip()
+            if text:
+                counters["para"] += 1
+                b.add(text, " > ".join([b.title, *names(), f"para {counters['para']}"]), names())
+        elif tag in (f"{{{_ODF_TEXT}}}list", f"{{{_ODF_TEXT}}}list-item", f"{{{_ODF_TEXT}}}section"):
+            for ch in el:
+                walk_block(ch)
+        elif tag == f"{{{_ODF_TABLE}}}table":
+            counters["tables"] += 1
+            ti = counters["tables"]
+            rows = [[_odf_text(c).strip() for c in r.iter(f"{{{_ODF_TABLE}}}table-cell")]
+                    for r in el.iter(f"{{{_ODF_TABLE}}}table-row")]
+            rows = [r for r in rows if any(r)]
+            if rows:
+                header, body_rows = rows[0], rows[1:]
+                for ri, r in enumerate(body_rows, 2):
+                    pairs = [f"{h}: {c}" if h else c for h, c in zip(header, r) if c]
+                    if pairs:
+                        b.add("; ".join(pairs), f"{b.title} > table {ti} row {ri}", [*names(), f"table {ti}"])
+                if not body_rows:
+                    b.add("; ".join(c for c in header if c), f"{b.title} > table {ti} row 1", [*names(), f"table {ti}"])
+
+    for el in body:
+        walk_block(el)
+    meta["tables"] = str(counters["tables"])
+
+
 def html_text(data: bytes) -> tuple[str, str]:
     h = _HtmlToText()
     h.feed(_decode(data))
@@ -342,6 +506,12 @@ def _looks_jsonl(d: bytes, head: str) -> bool:
         return False
 
 
+def _looks_card(d: bytes, head: str) -> bool:
+    if not _looks_json(d, head):
+        return False
+    return _card(json.loads(_decode(d))) is not None
+
+
 def _looks_ticket(d: bytes, head: str) -> bool:
     if not _looks_json(d, head):
         return False
@@ -391,6 +561,12 @@ PARSERS: list[ParserAgent] = [
                 lambda d, s: d[:5] == b"%PDF-"),
     ParserAgent("docx-parser", "Word parser", SourceKind.DOCX, (".docx",), "Headings, paragraphs and table rows",
                 lambda d, s: _zip_has(d, "word/")),
+    ParserAgent("pptx-parser", "PowerPoint parser", SourceKind.PRESENTATION, (".pptx",),
+                "Slides in presentation order, every text box and table, plus speaker notes",
+                lambda d, s: _zip_has(d, "ppt/")),
+    ParserAgent("odt-parser", "OpenDocument parser", SourceKind.OPENDOCUMENT, (".odt",),
+                "LibreOffice / OpenDocument text: headings, paragraphs, lists and tables",
+                lambda d, s: _zip_has(d, "content.xml") and b"opendocument.text" in d[:200]),
     ParserAgent("xlsx-parser", "Excel parser", SourceKind.SPREADSHEET, (".xlsx", ".xlsm"),
                 "Every sheet, one record per row, header-aware", lambda d, s: _zip_has(d, "xl/")),
     ParserAgent("image-vision", "Image transcriber (vision model)", SourceKind.IMAGE, (".png", ".jpg", ".jpeg", ".webp", ".gif"),
@@ -402,6 +578,9 @@ PARSERS: list[ParserAgent] = [
                 lambda d, s: s.lstrip().startswith("WEBVTT") or bool(re.match(r"\s*\d+\s*\n\d\d:\d\d:\d\d[,.]\d+ -->", s))),
     ParserAgent("email-parser", "E-mail parser", SourceKind.EMAIL, (".eml",), "Headers as metadata, body as structured text",
                 _looks_email),
+    ParserAgent("mochi-card-parser", "Mochi request-card parser", SourceKind.JSON, (),
+                "Mochi @pipeline request cards (title, goal, summary, key points); its open questions go to Gate A",
+                _looks_card),
     ParserAgent("ticket-parser", "Ticket parser", SourceKind.TICKET, (), "Jira/GitHub-style issue JSON: summary, "
                 "description, acceptance criteria, comments with authors", _looks_ticket),
     ParserAgent("jsonl-parser", "JSON Lines parser", SourceKind.JSON, (".jsonl", ".ndjson"), "One record per line",
@@ -424,11 +603,12 @@ PARSERS: list[ParserAgent] = [
 ]
 BY_ID = {p.id: p for p in PARSERS}
 KIND_PARSER = {SourceKind.PDF: "pdf-parser", SourceKind.DOCX: "docx-parser", SourceKind.SPREADSHEET: "xlsx-parser",
+               SourceKind.PRESENTATION: "pptx-parser", SourceKind.OPENDOCUMENT: "odt-parser",
                SourceKind.IMAGE: "image-vision", SourceKind.TRANSCRIPT: "transcript-parser", SourceKind.EMAIL: "email-parser",
                SourceKind.TICKET: "ticket-parser", SourceKind.JSON: "json-parser", SourceKind.XML: "xml-parser",
                SourceKind.HTML: "html-parser", SourceKind.YAML: "yaml-parser", SourceKind.TABLE: "csv-parser",
                SourceKind.MARKDOWN: "text-parser", SourceKind.TEXT: "text-parser", SourceKind.CLARIFICATION: "text-parser"}
-BINARY_ONLY = {"pdf-parser", "docx-parser", "xlsx-parser", "image-vision"}
+BINARY_ONLY = {"pdf-parser", "docx-parser", "xlsx-parser", "pptx-parser", "odt-parser", "image-vision"}
 TEXT_EXT = {".md", ".markdown", ".txt", ".text", ".rst"}
 
 
@@ -449,11 +629,13 @@ def route(data: bytes, filename: str) -> tuple[ParserAgent, str]:
                          + ", ".join(sorted({e for p in PARSERS for e in p.extensions})))
     order = [p for p in PARSERS if p.id not in BINARY_ONLY and p.id != "text-parser"]
     if ext in TEXT_EXT:                 # prose: only switch for unambiguous structured content
-        order = [p for p in order if p.id in ("ticket-parser", "jsonl-parser", "json-parser", "transcript-parser",
+        order = [p for p in order if p.id in ("mochi-card-parser", "ticket-parser", "jsonl-parser", "json-parser",
+                                              "transcript-parser",
                                               "email-parser", "html-parser")]
     elif by_ext and by_ext.id not in BINARY_ONLY:
-        if by_ext.id == "json-parser":  # check the ticket specialisation first
-            order = [BY_ID["ticket-parser"], by_ext] + [p for p in order if p.id not in ("ticket-parser", "json-parser")]
+        if by_ext.id == "json-parser":  # check the card and ticket specialisations first
+            order = [BY_ID["mochi-card-parser"], BY_ID["ticket-parser"], by_ext] + \
+                [p for p in order if p.id not in ("mochi-card-parser", "ticket-parser", "json-parser")]
         else:
             order = [by_ext] + [p for p in order if p is not by_ext]
     for p in order:
@@ -471,7 +653,7 @@ def route(data: bytes, filename: str) -> tuple[ParserAgent, str]:
     return BY_ID["text-parser"], "plain text (no structured format detected)"
 
 
-STRUCTURED = {"json-parser": parse_json, "jsonl-parser": parse_jsonl, "yaml-parser": parse_yaml, "csv-parser": parse_csv,
+STRUCTURED = {"mochi-card-parser": parse_mochi_card, "pptx-parser": parse_pptx, "odt-parser": parse_odt, "json-parser": parse_json, "jsonl-parser": parse_jsonl, "yaml-parser": parse_yaml, "csv-parser": parse_csv,
               "xlsx-parser": parse_xlsx, "xml-parser": parse_xml, "html-parser": parse_html}
 
 

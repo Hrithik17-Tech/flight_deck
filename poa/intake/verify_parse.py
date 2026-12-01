@@ -31,7 +31,11 @@ _WORD = re.compile(r"\w+", re.UNICODE)
 RANK = {"PASS": 0, "SKIPPED": 0, "WARN": 1, "FAIL": 2}
 
 
+_REDACTED = re.compile(r"\[REDACTED:[A-Z_]+\]")
+
+
 def words(text: str) -> list[str]:
+    text = _REDACTED.sub(" ", text)                 # redactor placeholders are POA's, not the source's
     return [w for w in _WORD.findall(text.lower()) if w != "_"]
 
 
@@ -58,7 +62,7 @@ def source_text(parser: str, data: bytes) -> str | None:
     """Text the source contains, extracted without the parser's logic. None = not checkable (model-derived)."""
     if parser == "image-vision":
         return None
-    if parser in ("json-parser", "ticket-parser"):
+    if parser in ("json-parser", "ticket-parser", "mochi-card-parser"):
         out: list[str] = []
         _scalars(json.loads(_decode(data)), out)
         return "\n".join(out)
@@ -117,6 +121,24 @@ def source_text(parser: str, data: bytes) -> str | None:
                         val = v.group(1)
                         parts.append(val[:-2] if val.endswith(".0") else val)
         return html.unescape("\n".join(parts))
+    if parser == "pptx-parser":                          # every <a:t> run of every slide and notes part
+        z = zipfile.ZipFile(io.BytesIO(data))
+        parts = [n for n in z.namelist() if re.fullmatch(r"ppt/(slides/slide|notesSlides/notesSlide)\d+\.xml", n)]
+        out = []
+        for n in parts:
+            x = z.read(n).decode("utf-8", errors="replace")
+            runs = [html.unescape(t) for t in re.findall(r"<a:t(?: [^>]*)?>([^<]*)</a:t>", x)]
+            if "notesSlide" in n:                         # the slide-number placeholder is not content
+                runs = [t for t in runs if not t.strip().isdigit()]
+            out.append(" ".join(runs))
+        return "\n".join(out)
+    if parser == "odt-parser":                           # strip the content.xml markup, keep word boundaries
+        z = zipfile.ZipFile(io.BytesIO(data))
+        x = z.read("content.xml").decode("utf-8", errors="replace")
+        x = re.sub(r"(?s)<office:annotation\b.*?</office:annotation>", " ", x)
+        x = re.sub(r"<text:(s|tab|line-break)\b[^>]*/>", " ", x)
+        x = re.sub(r"</(text:p|text:h|table:table-cell)>", "\n", x)
+        return html.unescape(re.sub(r"<[^>]+>", "", x))
     if parser == "pdf-parser":
         from pypdf import PdfReader
         return "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(data)).pages)
@@ -182,6 +204,7 @@ def verify_document(doc: SourceDocument, data: bytes | None) -> ParseVerificatio
             checks.append(ParseCheck(name="coverage", status="SKIPPED", detail=detail))
     else:
         src_words = Counter(words(src))
+        derived_ids = set(filter(None, doc.metadata.get("derived_segments", "").split(",")))
         corpus = Counter()
         for s in doc.segments:
             corpus.update(words(" ".join([s.text, s.speaker, s.timestamp])))
@@ -205,7 +228,7 @@ def verify_document(doc: SourceDocument, data: bytes | None) -> ParseVerificatio
                             break
             checks.append(ParseCheck(name="coverage", status=st,
                                      detail=f"{covered} of {total} source words reached a segment ({pv.coverage:.1%})"))
-        seg_words = [w for s in doc.segments for w in words(s.text)]
+        seg_words = [w for s in doc.segments if s.id not in derived_ids for w in words(s.text)]   # model text: no source
         if seg_words:
             known = set(src_words) | SYNTHETIC
             foreign = [w for w in seg_words if w not in known]
@@ -216,7 +239,11 @@ def verify_document(doc: SourceDocument, data: bytes | None) -> ParseVerificatio
                                      detail="every segment word exists in the source" if not foreign else
                                      f"{len(foreign)} segment word(s) not in the source, e.g. {sorted(set(foreign))[:6]}"))
 
-    if not doc.segments and parser != "image-vision":
+    pending_scans = doc.metadata.get("scanned_pages") and not doc.metadata.get("scans_transcribed")
+    if not doc.segments and pending_scans:
+        checks.append(ParseCheck(name="extracted", status="WARN", detail=f"no text layer: pages "
+                                 f"{doc.metadata['scanned_pages']} are transcribed by the vision sub-agent"))
+    elif not doc.segments and parser != "image-vision":
         checks.append(ParseCheck(name="extracted", status="FAIL", detail="no segments were produced"))
     elif doc.segments:
         checks.append(ParseCheck(name="extracted", status="PASS", detail=f"{len(doc.segments)} segments"))

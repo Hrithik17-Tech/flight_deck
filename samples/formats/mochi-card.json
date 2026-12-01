@@ -1,0 +1,13 @@
+{
+  "title": "Attendance app like this",
+  "goal": "Let trainers mark learner attendance on a phone",
+  "summary": "The screenshot shows a mobile attendance screen with a class list and present or absent toggles.",
+  "key_points": [
+    "Trainers must be able to mark attendance offline and sync it later.",
+    "Each learner row shows the name and the photo."
+  ],
+  "open_questions": [
+    "Should parents be notified when a learner is absent?",
+    "Which centres pilot this first?"
+  ]
+}
