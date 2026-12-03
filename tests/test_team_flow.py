@@ -385,3 +385,24 @@ def test_dashboard_endpoints_for_questions_incidents_and_pipeline(tmp_path, monk
     assert "/static/flow.js" in page and "/static/skin.js" in page
     for f in ("flow.js", "flow.css", "skin.js", "skin.css"):
         assert client.get(f"/static/{f}").status_code == 200
+
+
+def test_serverless_monitor_runs_on_busy_requests_at_most_once_a_minute(tmp_path, monkeypatch):
+    team = FakeTeam()
+    p, _ = make(tmp_path, monkeypatch, team)
+    monkeypatch.setenv("POA_SERVERLESS", "1")
+    monkeypatch.setenv("CRON_SECRET", "cron-test")
+    rid = p.start("Leave", [INPUTS / "leave-enhancements-brd.md"], [], None, flow="team")
+    p.flow.send(rid, "git", "command", "", {"action": "status"})
+    client = TestClient(create_app(p, start_worker=False))
+    monkeypatch.setenv("POA_DASHBOARD_USERS", "admin:admintoken")
+    client = TestClient(create_app(p, start_worker=False))
+    admin = {"Authorization": "Bearer admintoken"}
+    client.get("/api/flow/summary", headers=admin)                       # carries the monitor: the queued message goes out
+    assert [w["to"] for w in team.sent] == ["git"]
+    p.flow.send(rid, "jira", "command", "", {"action": "status"})
+    client.get("/api/flow/summary", headers=admin)                       # within the minute: not again
+    assert [w["to"] for w in team.sent] == ["git"]
+    assert client.get("/api/inbound/flow/tick").status_code == 401        # the daily cron needs its secret
+    assert client.get("/api/inbound/flow/tick", headers={"Authorization": "Bearer cron-test"}).status_code == 200
+    assert [w["to"] for w in team.sent] == ["git", "jira"]

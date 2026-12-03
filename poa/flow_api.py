@@ -33,6 +33,21 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
             return a.caller
         return actor(request.headers.get("x-poa-actor"))
 
+    def maybe_tick() -> None:
+        """Serverless hosts have no background worker, and a free Vercel plan runs cron only daily. So any busy request
+        (the dashboard's 15-second badge poll, an agent's message) also runs the monitor, at most once a minute across
+        every instance (a database lease decides who)."""
+        if not serverless:
+            return
+        import uuid
+        owner = uuid.uuid4().hex
+        if p.store.try_lease("FLOW-TICK", owner, 60):
+            try:
+                p.flow.tick()
+            except Exception:  # noqa: BLE001 - monitoring must never break the request that carried it
+                pass
+            # keep the lease until it expires, so the next minute's request runs it again
+
     def wrap(fn):
         try:
             return fn()
@@ -52,6 +67,9 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
             raise HTTPException(404, f"unknown request {rid}")
         out = wrap(lambda: guard(lambda r: p.flow.receive(body, via=via), rid))
         kick(rid)
+        if serverless:
+            p.flow.dispatch(rid)              # replies and commands go out now, not on the next tick
+        maybe_tick()
         return out
 
     def team_runs():
@@ -74,6 +92,7 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
 
     @app.get("/api/flow/summary")
     def summary():
+        maybe_tick()
         counts: dict[str, int] = {}
         stages: dict[str, int] = {}
         for r, s in team_runs():

@@ -5,5 +5,8 @@
       "maxDuration": 300,
       "includeFiles": "{poa/**,config/**,agents/**,evals/**,samples/formats/**,samples/inputs/**}"
     }
-  }
+  },
+  "crons": [
+    { "path": "/api/inbound/flow/tick", "schedule": "0 3 * * *" }
+  ]
 }
