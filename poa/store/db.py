@@ -174,6 +174,59 @@ def _retry(fn):
     return wrapper
 
 
+agent_tokens = Table("agent_tokens", md,       # one token per agent, with scopes; only the sha256 is stored
+                     Column("name", String(60), primary_key=True),
+                     Column("token_sha256", String(64), nullable=False, unique=True),
+                     Column("scopes", Text, nullable=False),               # comma-separated
+                     Column("note", Text, nullable=False, default=""),
+                     Column("created_by", String(100), nullable=False, default=""),
+                     Column("created_at", String(40), nullable=False),
+                     Column("revoked_at", String(40), nullable=False, default=""),
+                     Column("last_used_at", String(40), nullable=False, default=""))
+
+
+flow_messages = Table("flow_messages", md,     # every message to or from a team agent (poa.msg/v1), append-only log
+                      Column("id", String(40), primary_key=True),
+                      Column("run_id", String(40), nullable=False, index=True),
+                      Column("direction", String(4), nullable=False),          # out | in
+                      Column("sender", String(60), nullable=False),
+                      Column("receiver", String(60), nullable=False),
+                      Column("type", String(20), nullable=False),
+                      Column("stage", String(40), nullable=False, default=""),
+                      Column("task_key", String(40), nullable=False, default=""),
+                      Column("seq", Integer, nullable=False, default=0),
+                      Column("idempotency_key", String(100), nullable=False),
+                      Column("reply_to", String(40), nullable=False, default=""),
+                      Column("payload", JSON, nullable=False),
+                      Column("status", String(20), nullable=False),             # pending | sent | acked | failed | received
+                      Column("attempts", Integer, nullable=False, default=0),
+                      Column("next_at", Float, nullable=False, default=0.0),
+                      Column("last_error", Text, nullable=False, default=""),
+                      Column("created_at", String(40), nullable=False),
+                      Column("updated_at", String(40), nullable=False),
+                      UniqueConstraint("direction", "sender", "idempotency_key"))
+
+incidents = Table("incidents", md,              # problems the flow monitor raised; the resolver acts on them
+                  Column("id", String(20), primary_key=True),
+                  Column("run_id", String(40), nullable=False, index=True),
+                  Column("kind", String(30), nullable=False),
+                  Column("severity", String(10), nullable=False),               # info | warning | error
+                  Column("agent", String(60), nullable=False, default=""),
+                  Column("task_key", String(40), nullable=False, default=""),
+                  Column("detail", Text, nullable=False),
+                  Column("dedupe", String(160), nullable=False, unique=True),   # one open incident per cause
+                  Column("status", String(12), nullable=False),                 # open | resolved
+                  Column("action", Text, nullable=False, default=""),
+                  Column("data", JSON, nullable=False),
+                  Column("created_at", String(40), nullable=False),
+                  Column("resolved_at", String(40), nullable=False, default=""))
+
+flow_locks = Table("flow_locks", md,            # one request at a time per code area (file or table)
+                   Column("resource", String(300), primary_key=True),
+                   Column("run_id", String(40), nullable=False, index=True),
+                   Column("claimed_at", String(40), nullable=False))
+
+
 class Store:
     def __init__(self, url: str):
         url = db_url(url)
@@ -237,6 +290,138 @@ class Store:
     def mail_list(self, limit: int = 200) -> list[dict]:
         with self.engine.connect() as c:
             return [dict(r) for r in c.execute(select(mail_log).order_by(mail_log.c.claimed_at.desc()).limit(limit)).mappings()]
+
+    # ------------------------------------------------------------ team-agent messages (poa.flow)
+    def msg_add(self, row: dict) -> bool:
+        """Store a message. False when the same sender already sent this idempotency key (a duplicate)."""
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with self.engine.begin() as c:
+                c.execute(flow_messages.insert().values(created_at=now(), updated_at=now(), **row))
+            return True
+        except IntegrityError:
+            return False
+
+    def msg_update(self, mid: str, **fields) -> None:
+        with self.engine.begin() as c:
+            c.execute(update(flow_messages).where(flow_messages.c.id == mid).values(updated_at=now(), **fields))
+
+    def msg_get(self, mid: str) -> dict | None:
+        with self.engine.connect() as c:
+            row = c.execute(select(flow_messages).where(flow_messages.c.id == mid)).mappings().first()
+        return dict(row) if row else None
+
+    def msg_list(self, rid: str | None = None, status: str | None = None, direction: str | None = None,
+                 limit: int = 500) -> list[dict]:
+        q = select(flow_messages)
+        if rid:
+            q = q.where(flow_messages.c.run_id == rid)
+        if status:
+            q = q.where(flow_messages.c.status == status)
+        if direction:
+            q = q.where(flow_messages.c.direction == direction)
+        with self.engine.connect() as c:
+            return [dict(r) for r in c.execute(q.order_by(flow_messages.c.created_at, flow_messages.c.id).limit(limit)).mappings()]
+
+    def msg_claim(self, mid: str, attempts: int) -> bool:
+        """Compare-and-swap so two dispatchers never send the same message at the same moment."""
+        with self.engine.begin() as c:
+            return c.execute(update(flow_messages).where(flow_messages.c.id == mid, flow_messages.c.attempts == attempts,
+                                                         flow_messages.c.status == "pending")
+                             .values(attempts=attempts + 1, updated_at=now())).rowcount == 1
+
+    def incident_open(self, row: dict) -> str | None:
+        """Open an incident unless one with the same cause is already open. Returns its id, or None if it exists."""
+        from sqlalchemy.exc import IntegrityError
+        n = 1 + (self._count(incidents))
+        iid = f"INC-{n}"
+        for _ in range(5):
+            try:
+                with self.engine.begin() as c:
+                    c.execute(incidents.insert().values(id=iid, status="open", created_at=now(), resolved_at="", action="",
+                                                        **row))
+                return iid
+            except IntegrityError:
+                with self.engine.connect() as c:
+                    if c.execute(select(incidents.c.id).where(incidents.c.dedupe == row["dedupe"])).first():
+                        return None
+                n += 1
+                iid = f"INC-{n}"
+        return None
+
+    def _count(self, table) -> int:
+        with self.engine.connect() as c:
+            return c.execute(select(func.count()).select_from(table)).scalar() or 0
+
+    def incident_update(self, iid: str, **fields) -> None:
+        with self.engine.begin() as c:
+            if fields.get("status") == "resolved":
+                fields.setdefault("resolved_at", now())
+                # free the dedupe key so the same cause can be raised again later
+                fields["dedupe"] = f"{iid}:resolved"
+            c.execute(update(incidents).where(incidents.c.id == iid).values(**fields))
+
+    def incidents_list(self, rid: str | None = None, status: str | None = None) -> list[dict]:
+        q = select(incidents)
+        if rid:
+            q = q.where(incidents.c.run_id == rid)
+        if status:
+            q = q.where(incidents.c.status == status)
+        with self.engine.connect() as c:
+            return [dict(r) for r in c.execute(q.order_by(incidents.c.created_at)).mappings()]
+
+    def lock_claim(self, resource: str, rid: str) -> str:
+        """Claim a code area for a request. Returns the run that holds it (rid itself when the claim succeeded)."""
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with self.engine.begin() as c:
+                c.execute(flow_locks.insert().values(resource=resource[:300], run_id=rid, claimed_at=now()))
+            return rid
+        except IntegrityError:
+            with self.engine.connect() as c:
+                row = c.execute(select(flow_locks.c.run_id).where(flow_locks.c.resource == resource[:300])).first()
+            return row[0] if row else rid
+
+    def locks_release(self, rid: str) -> int:
+        with self.engine.begin() as c:
+            return c.execute(flow_locks.delete().where(flow_locks.c.run_id == rid)).rowcount
+
+    def locks_of(self, rid: str) -> list[str]:
+        with self.engine.connect() as c:
+            return [r[0] for r in c.execute(select(flow_locks.c.resource).where(flow_locks.c.run_id == rid))]
+
+    def set_run_project(self, rid: str, project_id: str) -> None:
+        with self.engine.begin() as c:
+            c.execute(runs.update().where(runs.c.id == rid).values(project_id=project_id[:200], updated_at=now()))
+
+    # ------------------------------------------------------------ agent tokens (poa.integrations.agent_auth)
+    def token_put(self, name: str, token_sha256: str, scopes: str, note: str, created_by: str) -> None:
+        """Issue or rotate: a name has one live token; rotating replaces it (the old one stops working at once)."""
+        with self.engine.begin() as c:
+            c.execute(agent_tokens.delete().where(agent_tokens.c.name == name))
+            c.execute(agent_tokens.insert().values(name=name, token_sha256=token_sha256, scopes=scopes, note=note[:500],
+                                                   created_by=created_by[:100], created_at=now(), revoked_at="",
+                                                   last_used_at=""))
+
+    def token_by_hash(self, token_sha256: str) -> dict | None:
+        with self.engine.connect() as c:
+            row = c.execute(select(agent_tokens).where(agent_tokens.c.token_sha256 == token_sha256,
+                                                       agent_tokens.c.revoked_at == "")).mappings().first()
+        return dict(row) if row else None
+
+    def token_list(self) -> list[dict]:
+        with self.engine.connect() as c:
+            return [{k: v for k, v in dict(r).items() if k != "token_sha256"}
+                    for r in c.execute(select(agent_tokens).order_by(agent_tokens.c.name)).mappings()]
+
+    def token_revoke(self, name: str) -> bool:
+        with self.engine.begin() as c:
+            return c.execute(update(agent_tokens).where(agent_tokens.c.name == name, agent_tokens.c.revoked_at == "")
+                             .values(revoked_at=now())).rowcount == 1
+
+    def token_used(self, name: str) -> None:
+        with self.engine.begin() as c:
+            c.execute(update(agent_tokens).where(agent_tokens.c.name == name).values(last_used_at=now()))
 
     # ------------------------------------------------------------ leases (serverless: no in-process lock is shared)
     def try_lease(self, rid: str, owner: str, seconds: float) -> bool:

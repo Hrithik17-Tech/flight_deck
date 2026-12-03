@@ -11,7 +11,8 @@ HUMAN_STATUSES = {"INTAKE_REVIEW": "Parse verification failed — check the sour
                   "AWAITING_CLARIFICATION": "Answer clarification questions",
                   "AWAITING_PLAN_APPROVAL": "Approve or reject the plan",
                   "PLAN_INVALID": "Plan failed validation — reject with feedback",
-                  "NEEDS_ATTENTION": "Blocked tasks need a decision"}
+                  "NEEDS_ATTENTION": "Blocked tasks need a decision",
+                  "AWAITING_REQUESTER": "The requester's choice is needed (scope, project or an existing feature)"}
 
 
 def _latest(items, key):

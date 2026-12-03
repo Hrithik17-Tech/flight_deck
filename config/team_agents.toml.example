@@ -1,0 +1,49 @@
+# The team's agents. Copy to config/team_agents.toml (or set POA_TEAM_AGENTS to the same content as JSON).
+# An agent with no url is "not connected": POA queues its messages and the flow monitor shows it as waiting.
+# token_env is the NAME of an environment variable that holds the token POA sends to that agent, never the token.
+# stage_minutes: how long the agent's stage may take before the flow monitor raises it.
+
+[agents.memory]
+owner = "Nikhil Jaiswal"
+url = ""
+token_env = "MEMORY_AGENT_TOKEN"
+stage_minutes = 30
+
+[agents.tdrf]
+owner = "Yash Kadam"
+url = ""
+token_env = "TDRF_AGENT_TOKEN"
+stage_minutes = 60
+
+[agents.architecture]
+owner = "Raj Shrivastav"
+url = ""
+token_env = "ARCH_AGENT_TOKEN"
+stage_minutes = 2880          # includes the manager's approval
+
+[agents.jira]
+owner = "Dhruv Patel"
+url = ""
+token_env = "JIRA_AGENT_TOKEN"
+stage_minutes = 60
+
+[agents.git]
+owner = "Swen"
+url = ""
+token_env = "GIT_AGENT_TOKEN"
+stage_minutes = 30
+
+[agents.coding]
+url = ""
+token_env = "CODING_AGENT_TOKEN"
+stage_minutes = 1440
+
+[agents.testing]
+url = ""
+token_env = "TESTING_AGENT_TOKEN"
+stage_minutes = 720
+
+[agents.handoff]
+url = ""
+token_env = "HANDOFF_AGENT_TOKEN"
+stage_minutes = 120

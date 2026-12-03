@@ -3,8 +3,9 @@ proxy before exposing it. Mutating requests take the acting user from the `X-POA
 
 Connectors (MP §3.1): POST /api/intake accepts requirements from Mochi, Granola, ticket systems or any
 other client. Agents return results with POST /api/runs/{run}/tasks/{key}/result.
-Optional shared secrets: POA_INTAKE_TOKEN (intake) and POA_AGENT_TOKEN (agent callbacks), sent as
-`Authorization: Bearer <token>`.
+Secrets: POA_INTAKE_TOKEN (intake) and agent tokens with scopes (poa.integrations.agent_auth; the shared
+POA_AGENT_TOKEN still works until POA_AGENT_TOKEN_RETIRED=1), sent as `Authorization: Bearer <token>`.
+Every response carries the C1 correlation headers (X-POA-Request-Id, X-POA-Task-Key, ...).
 """
 from __future__ import annotations
 
@@ -34,7 +35,8 @@ from .report import build_report
 
 STATIC = Path(__file__).parent / "static"
 LEASE_SECONDS = 330                     # a stage (one model call) always finishes well inside this
-STAGE_STATUSES = {"INTAKE_DONE", "REQUIREMENTS_ACCEPTED", "GAP_ANALYSED", "PLAN_APPROVED"}
+STAGE_STATUSES = {"INTAKE_DONE", "REQUIREMENTS_ACCEPTED", "SCOPE_CONFIRMED", "PROJECT_CONFIRMED", "MEMORY_CHECKED",
+                  "GAP_ANALYSED", "PLAN_APPROVED"}
 EXEC_STATUSES = {"CONTRACTS_ISSUED", "EXECUTING"}
 CHANNEL_KIND = {"mochi": SourceKind.TEXT, "chat": SourceKind.TEXT, "granola": SourceKind.TRANSCRIPT,
                 "transcript": SourceKind.TRANSCRIPT, "email": SourceKind.EMAIL, "ticket": SourceKind.TEXT}
@@ -57,6 +59,7 @@ class IntakeRequest(BaseModel):
     requester: str = ""
     approval_mode: str | None = None
     test_command: str | None = None
+    flow: str | None = None             # "team": the team pipeline (scope, project, memory agent, TDRF hand-off)
 
 
 class Worker:
@@ -136,6 +139,10 @@ class Worker:
                 self.p.store.release_lease(rid, owner)
         finally:
             lock.release()
+        try:
+            self.p.integrations.sync(rid)         # Jira / Flight Control: idempotent, throttled, never fatal
+        except Exception:
+            pass
         for job in jobs:                       # each slow agent job runs on its own; the run keeps ticking meanwhile
             fut = self.jobs_pool.submit(self._run_job, rid, *job)
             with self._meta:
@@ -177,6 +184,10 @@ class Worker:
                     continue                          # waiting for a handoff answer
                 if r["status"] in STAGE_STATUSES | EXEC_STATUSES and r["id"] not in self.errors:
                     self.submit(r["id"])
+            try:
+                self.p.flow.tick()                # team pipeline: outbox, flow monitor, resolver
+            except Exception as e:  # noqa: BLE001 - the loop must survive
+                traceback.print_exception(e)
             self._stop.wait(self.interval)
 
 
@@ -228,7 +239,7 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
     # Connector endpoints skip the dashboard login when they have their own token. On a public (serverless) host they
     # are open only with that token; otherwise they need a dashboard login too.
     intake_open = not serverless or bool(os.environ.get("POA_INTAKE_TOKEN"))
-    callback_open = not serverless or bool(os.environ.get("POA_AGENT_TOKEN"))
+    callback_open = not serverless or p.agent_auth.configured()
     OPEN = ("/api/login", "/api/me") + (("/api/intake",) if intake_open else ())
 
     def session_user(request: Request) -> str | None:
@@ -243,17 +254,31 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
             return name
         return None
 
+    from .integrations import correlation as c1
+    from .integrations.agent_auth import required_scope
+
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         path = request.url.path
-        from .hub_api import agent_token_ok
-        if users and path.startswith("/api/") and not path.startswith(OPEN) and not (callback_open and path.endswith("/result"))                 and not path.startswith("/api/inbound/")                 and not ((path.startswith("/api/hub") or "/handoff" in path) and agent_token_ok(request)):
+        corr = c1.from_path(path, request.headers)
+        c1.bind(corr)                               # C1: logs and outbound calls made for this request carry it
+        scope = required_scope(request.method, path)
+        principal = p.agent_auth.authenticate(request.headers.get("authorization")) if scope else None
+        request.state.agent = principal
+        if principal is not None and not principal.can(scope):
+            return JSONResponse({"detail": f"agent '{principal.name}' lacks scope '{scope}'"}, status_code=403,
+                                headers=corr.headers())
+        if principal is None and users and path.startswith("/api/") and not path.startswith(OPEN) \
+                and not (callback_open and path.endswith("/result")) and not path.startswith("/api/inbound/"):
             user = session_user(request)
             if not user:
-                return JSONResponse({"detail": "login required"}, status_code=401)
+                return JSONResponse({"detail": "login required"}, status_code=401, headers=corr.headers())
             request.state.user = user
             _current_user.set(user)                 # per-request; copied into the threadpool that runs the endpoint
-        return await call_next(request)
+        response = await call_next(request)
+        for k, v in corr.headers().items():
+            response.headers.setdefault(k, v)
+        return response
 
     @app.get("/api/me")
     def me(request: Request):
@@ -449,7 +474,8 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
             if zip_data:
                 return from_upload(zip_data, zip_name or "project.zip")
             if repo.strip():
-                return from_github(repo.strip())
+                from .intel.codecommit import from_codecommit, is_codecommit
+                return from_codecommit(repo.strip()) if is_codecommit(repo) else from_github(repo.strip())
         except ArchiveError as e:
             raise HTTPException(422, f"project: {e}")
         return None
@@ -498,14 +524,16 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
     async def create_run(request: Request, title: str = Form(...), project_path: str = Form(""),
                          text: str = Form(""), approval_mode: str = Form(""), test_command: str = Form(""),
                          files: list[UploadFile] = File(default=[]), project_zip: UploadFile | None = File(None),
-                         project_repo: str = Form(""), x_poa_actor: str | None = Header(None)):
+                         project_repo: str = Form(""), flow: str = Form(""), x_poa_actor: str | None = Header(None)):
+        if flow not in ("", "team", "internal"):
+            raise HTTPException(422, "flow must be 'team' or 'internal'")
         paths = save_uploads([(f.filename, await f.read()) for f in files if f.filename])
         root = check_project_path(project_path)
         archive = project_archive(project_zip.filename if project_zip else "",
                                   await project_zip.read() if project_zip and project_zip.filename else None, project_repo)
         if root and archive:
             raise HTTPException(400, "give either a project folder or a project archive, not both")
-        rid = guard(lambda *a: p.start(*a, project_archive=archive), title, paths, [text] if text.strip() else [], root,
+        rid = guard(lambda *a: p.start(*a, project_archive=archive, flow=flow or None), title, paths, [text] if text.strip() else [], root,
                     "", approval_mode or None, test_command or None, "dashboard", actor(x_poa_actor))
         kick(rid)
         return {"run_id": rid}
@@ -536,7 +564,9 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
         archive = project_archive(req.project_archive.filename if req.project_archive else "", zip_data, req.project_repo)
         if root and archive:
             raise HTTPException(400, "give either project_path or a project archive, not both")
-        rid = guard(lambda *a: p.start(*a, project_archive=archive), req.title, save_uploads(items),
+        if req.flow not in (None, "team", "internal"):
+            raise HTTPException(422, "flow must be 'team' or 'internal'")
+        rid = guard(lambda *a: p.start(*a, project_archive=archive, flow=req.flow), req.title, save_uploads(items),
                     [req.text] if req.text.strip() else [], root, "", req.approval_mode, req.test_command,
                     req.source.lower(), req.requester, kind)
         kick(rid)
@@ -585,6 +615,12 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
             p.store.log_event(rid, "run", "system", f"error: {msg}"[:2000], {"trace": traceback.format_exc()[-3000:]})
         finally:
             p.store.release_lease(rid, owner)
+        try:
+            p.integrations.sync(rid)
+            if p.flow.enabled(rid):
+                p.flow.dispatch(rid)              # team pipeline: send this request's due messages now
+        except Exception:
+            pass
         run = p.store.run(rid)
         error = (p._latest_dict(rid, "run_error") or {}).get("message", "")
         return {"status": run["status"], "busy": False, "error": error,
@@ -632,20 +668,21 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/runs/{rid}/tasks/{key}/{action}")
-    def task_action(rid: str, key: str, action: str, body: dict = Body(default={}),
-                    x_poa_actor: str | None = Header(None), authorization: str | None = Header(None)):
+    def task_action(rid: str, key: str, action: str, request: Request, body: dict = Body(default={}),
+                    x_poa_actor: str | None = Header(None)):
         if action == "result":                                         # agent callback
-            check_token("POA_AGENT_TOKEN", authorization)
+            agent = getattr(request.state, "agent", None)
+            logged_in = bool(users) and getattr(request.state, "user", None)
+            if agent is None and not logged_in and (serverless or p.agent_auth.configured()):
+                raise HTTPException(401, "an agent token with scope result:write is required")
             try:
-                AgentResult.model_validate(body)
+                result = AgentResult.model_validate(body)
             except ValueError as e:
                 raise HTTPException(422, f"not a valid AgentResult: {e}")
-            result = AgentResult.model_validate(body)
-            if serverless:                 # no shared disk between requests: park it in the store for collect()
-                p.store.put(rid, f"inbox:{key}", {"result": result.model_dump(mode="json")})
-            else:
-                from .adapters import inbox
-                (inbox(p.home, rid) / f"{key}.result.json").write_text(result.model_dump_json(indent=1), encoding="utf-8")
+            if (result.request_id and result.request_id != rid) or (result.task_key and result.task_key != key):
+                raise HTTPException(409, f"result names {result.request_id or '-'}/{result.task_key or '-'}, posted to "
+                                         f"{rid}/{key} (C1 mismatch)")
+            p.integrations.deliver_result(rid, key, result, via=agent.caller if agent else "callback")
             kick(rid)
             return {"ok": True}
         if action == "reassign":
@@ -666,6 +703,10 @@ def create_app(p: Pipeline, start_worker: bool = True) -> FastAPI:
     register_design(app, p, actor, guard, kick)
     from .requester_api import register as register_requester_api   # external requesters: /v1 (own client auth)
     register_requester_api(app, p, guard, kick)
+    from .integrations_api import register as register_integrations  # Jira, pull requests, Flight Control, tokens
+    register_integrations(app, p, actor, guard, kick, serverless)
+    from .flow_api import register as register_flow                  # team pipeline: messages, questions, incidents
+    register_flow(app, p, actor, guard, kick, users, serverless, session_user)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

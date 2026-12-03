@@ -1,0 +1,63 @@
+/* POA themes chosen by the team (skin.js sets data-skin and data-theme on <html>):
+   twilight (default)  a navy-to-teal sky with the agent network; dark glass sidebar; a bright frosted workspace
+   light               "Daylight network": pale sky, network drawn in teal ink, frosted white panels
+   dark                "Smoked glass": black space, glowing amber and cyan network, dark translucent panels
+   Selectors carry [data-theme] too, so they outrank app.css's own theme blocks. */
+:root[data-skin][data-theme] { font-family: "Outfit", Inter, "Segoe UI", system-ui, -apple-system, sans-serif; --radius: 16px; --radius-sm: 10px; }
+:root[data-skin][data-theme] code, :root[data-skin][data-theme] pre, :root[data-skin][data-theme] .mono { font-family: "DM Mono", "Cascadia Code", Consolas, ui-monospace, monospace; }
+
+:root[data-skin="light"][data-theme], :root[data-skin="twilight"][data-theme] {
+  color-scheme: light;
+  --bg: #E6EEF5; --surface: rgba(255,255,255,.80); --surface-2: rgba(236,243,248,.86); --border: rgba(60,92,130,.17); --grid: rgba(60,92,130,.10);
+  --text: #0E1C2B; --text-2: #33475C; --muted: #5A6D81;
+  --accent: #137796; --accent-ink: #ffffff; --accent-soft: rgba(19,119,150,.12);
+  --series-1: #137796; --series-2: #D4821C; --good: #16865B; --good-ink: #116B48; --warning: #E0A21C; --warning-ink: #8A5A00;
+  --serious: #E07A4F; --serious-ink: #A3401B; --critical: #C9405A; --critical-ink: #A8203B; --info-ink: #137796; --neutral: #8A9AAC; --focus: #137796;
+  --shadow: 0 1px 2px rgba(36,64,100,.05), 0 10px 28px rgba(36,64,100,.08); --shadow-pop: 0 18px 50px rgba(10,30,60,.25);
+}
+:root[data-skin="dark"][data-theme] {
+  color-scheme: dark;
+  --bg: #060A12; --surface: rgba(14,20,32,.74); --surface-2: rgba(255,255,255,.06); --border: rgba(120,200,255,.16); --grid: rgba(255,255,255,.07);
+  --text: #E9EEF6; --text-2: #B9C5D4; --muted: #8D9AAD;
+  --accent: #62D3EC; --accent-ink: #04202A; --accent-soft: rgba(98,211,236,.14);
+  --series-1: #62D3EC; --series-2: #FFB547; --good: #5BE49B; --good-ink: #5BE49B; --warning: #FFB547; --warning-ink: #FFC46B;
+  --serious: #FF9A6B; --serious-ink: #FFA982; --critical: #FF7A8A; --critical-ink: #FF98A5; --info-ink: #7FE0F2; --neutral: #7D8A9C; --focus: #7FE0F2;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 34px rgba(0,0,0,.35); --shadow-pop: 0 18px 60px rgba(0,0,0,.6);
+}
+
+/* background and network canvas */
+:root[data-skin][data-theme] body { background: var(--bg); }
+:root[data-skin="twilight"][data-theme] body { background: linear-gradient(180deg, #0B1B33, #0E4A5C) fixed; }
+#poa-net { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; display: block; }
+:root[data-skin] .shell { position: relative; z-index: 1; }
+
+/* frosted surfaces */
+:root[data-skin] .card, :root[data-skin] .callout, :root[data-skin] .tf-strip a, :root[data-skin] dialog.modal, :root[data-skin] .sidebar {
+  backdrop-filter: blur(16px) saturate(1.35); -webkit-backdrop-filter: blur(16px) saturate(1.35); }
+:root[data-skin] .card { border-color: var(--border); }
+:root[data-skin="light"] .card, :root[data-skin="twilight"] .card { box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.85); }
+:root[data-skin] button.primary, :root[data-skin] .button.primary {
+  background: linear-gradient(110deg, var(--accent) 40%, color-mix(in srgb, var(--accent) 60%, #fff) 50%, var(--accent) 60%) 0 0 / 200% 100%;
+  border-color: transparent; color: var(--accent-ink); animation: poa-shimmer 3.6s linear infinite; }
+@keyframes poa-shimmer { to { background-position: -200% 0; } }
+:root[data-skin] .logo { background: conic-gradient(from 0deg, #137796, #6C5DD6, #D4821C, #137796); color: #fff; border-radius: 50%; }
+
+/* sidebar: glass over the sky */
+:root[data-skin="light"] .sidebar { background: rgba(255,255,255,.62); border-right-color: rgba(255,255,255,.7); }
+:root[data-skin="dark"] .sidebar { background: rgba(8,12,22,.62); }
+:root[data-skin="twilight"] .sidebar {
+  background: rgba(6,18,36,.42); border-right: 1px solid rgba(255,255,255,.08);
+  --text: #EEF4FA; --text-2: #C9D6E3; --muted: #93A8BC; --surface: rgba(255,255,255,.08); --surface-2: rgba(255,255,255,.10);
+  --border: rgba(255,255,255,.16); --accent-soft: rgba(127,224,242,.18); --info-ink: #7FE0F2; --focus: #7FE0F2; }
+:root[data-skin="twilight"] .sidebar input { background: rgba(255,255,255,.08); color: var(--text); }
+
+/* twilight: the workspace is one bright frosted sheet floating on the sky */
+:root[data-skin="twilight"] main { margin: 14px 14px 14px 0; border-radius: 24px; background: rgba(244,248,252,.93); box-shadow: 0 30px 80px rgba(2,10,25,.45);
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3); min-height: calc(100vh - 28px); max-width: none; width: auto; }
+@media (max-width: 860px) { :root[data-skin="twilight"] main { margin: 0 8px 8px; border-radius: 18px; min-height: 0; } }
+
+/* skin controls in the sidebar */
+.skin-row { display: flex; gap: 6px; min-width: 0; }
+.skin-row button { flex: 1; justify-content: center; min-width: 0; }
+@media (max-width: 860px) { .skin-row button { padding: 6px 8px; font-size: var(--t-sm); flex: none; } .sidebar-foot { min-width: 0; flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { :root[data-skin] button.primary { animation: none; } }

@@ -1,0 +1,17 @@
+# Projects POA can choose from when a request does not name one. Copy to config/project_register.toml (or set
+# POA_PROJECTS to the same content as JSON). The memory agent's project list is used first when it is connected.
+# product_owner: assignee when the requester is unknown. manager: approves the architecture.
+
+[projects.leave-portal]
+repos = ["leave-portal-api", "leave-portal-web"]
+keywords = ["leave", "half day", "holiday", "carry forward"]
+product_owner = "product-owner-hr"
+manager = "hr-tech-manager"
+jira_key = "LP"
+
+[projects.hrms-core]
+repos = ["hrms-core"]
+keywords = ["employee", "payroll", "attendance"]
+product_owner = "product-owner-hrms"
+manager = "hrms-manager"
+jira_key = "HR"

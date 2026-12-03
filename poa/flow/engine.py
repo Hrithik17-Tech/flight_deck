@@ -1,0 +1,620 @@
+"""POA's side of the team pipeline.
+
+Stages POA runs (run statuses):
+  REQUIREMENTS_ACCEPTED -> scope()   -> AWAITING_REQUESTER (what to build)        -> SCOPE_CONFIRMED
+  SCOPE_CONFIRMED       -> project() -> AWAITING_REQUESTER (which project) or auto -> PROJECT_CONFIRMED
+  PROJECT_CONFIRMED     -> memory()  -> AWAITING_MEMORY (memory agent)            -> MEMORY_CHECKED
+                                        (+ AWAITING_REQUESTER when a feature already exists)
+  MEMORY_CHECKED        -> POA's gap analysis and plan (existing stages, memory answer as evidence)
+  PLAN_APPROVED         -> handoff() -> the TDRF agent                            -> HANDED_OFF
+  HANDED_OFF            -> the other agents report each stage; DELIVERED          -> COMPLETED
+
+Requester questions ("asks") are one mechanism for scope, project, already-existing features and questions other
+agents send POA mid-flight. Each answer is recorded with who gave it. Messages go out through a durable outbox:
+sent, acknowledged, retried with backoff and the same idempotency key, or raised as an incident.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+
+from ..contracts import Decision, DecisionKind, Plan, RequirementSet, Severity, ValidationIssue
+from ..store.db import now
+from . import config as cfg
+from .envelope import COMMANDS, Msg, key_for, new_id, now_iso
+from .transport import Delivery, http_send
+
+BACKOFF = [0, 30, 120, 600, 1800]            # seconds before attempt n+1
+MAX_ATTEMPTS = 5
+WAITING = {"AWAITING_REQUESTER", "AWAITING_MEMORY", "HANDED_OFF"}
+
+
+class FlowError(Exception):
+    pass
+
+
+class FlowEngine:
+    def __init__(self, p, transport=None, clock=None):
+        self.p, self.store = p, p.store
+        self.transport = transport or http_send
+        self.clock = clock or time.time
+        self._agents = None
+        self._lock = threading.Lock()
+        from .monitor import Monitor
+        from .resolver import Resolver
+        self.monitor, self.resolver = Monitor(self), Resolver(self)
+
+    # ------------------------------------------------------------------ configuration
+    @property
+    def agents(self) -> dict:
+        if self._agents is None:
+            self._agents = cfg.team_agents()
+        return self._agents
+
+    def reload(self) -> None:
+        self._agents = None
+
+    def enabled(self, rid: str) -> bool:
+        return self.p.settings(rid).get("flow") == "team"
+
+    def _settings(self, rid: str, **updates) -> dict:
+        s = self.p.settings(rid)
+        if updates:
+            s.update(updates)
+            self.store.put(rid, "run_settings", s)
+        return s
+
+    def event(self, rid: str, text: str, actor: str = "flow", data: dict | None = None) -> None:
+        self.store.log_event(rid, "flow", actor, text[:1500], data or {})
+
+    def alert(self, rid: str, text: str, to: str = "") -> None:
+        """Tell people: always a run event; also the notification webhook when one is configured."""
+        self.event(rid, f"alert{' to ' + to if to else ''}: {text}", "flow-monitor")
+        url = os.environ.get("POA_NOTIFY_WEBHOOK", "")
+        if url:
+            import httpx
+
+            def go():
+                try:
+                    httpx.post(url, json={"text": f"[POA {rid}] {text}" + (f" (for {to})" if to else "")}, timeout=10)
+                except Exception:  # noqa: BLE001 - notifications never break the flow
+                    pass
+            threading.Thread(target=go, daemon=True).start()
+
+    # ------------------------------------------------------------------ requester questions
+    def asks(self, rid: str) -> list[dict]:
+        return [a for a in (self.p._latest_dict(rid, f"ask:{i}") for i in self._settings(rid).get("asks", [])) if a]
+
+    def open_ask(self, rid: str, blocking_only: bool = True) -> dict | None:
+        for a in reversed(self.asks(rid)):
+            if a.get("answered") is None and (a.get("blocking") or not blocking_only):
+                return a
+        return None
+
+    def ask(self, rid: str, kind: str, question: str, options: list[dict], next_status: str, multi: bool = False,
+            allow_text: bool = False, blocking: bool = True, meta: dict | None = None) -> dict:
+        with self._lock:
+            s = self._settings(rid)
+            n = len(s.get("asks", [])) + 1
+            a = {"id": f"ASK-{n}", "kind": kind, "question": question, "options": options, "multi": multi,
+                 "allow_text": allow_text, "next_status": next_status, "blocking": blocking, "meta": meta or {},
+                 "created_at": self.clock(), "answered": None, "reminders": 0}
+            self.store.put(rid, f"ask:{a['id']}", a)
+            self._settings(rid, asks=[*s.get("asks", []), a["id"]])
+        if blocking:
+            self.store.set_run_status(rid, "AWAITING_REQUESTER", reason=f"{a['id']}: {question}"[:500])
+        else:
+            self.alert(rid, f"question for the requester ({a['id']}): {question}", "requester")
+        self.event(rid, f"asked the requester {a['id']} ({kind}): {question}", "poa", {"ask": a["id"]})
+        return a
+
+    def answer(self, rid: str, ask_id: str, choices: list[str] | None, text: str, actor: str) -> dict:
+        a = self.p._latest_dict(rid, f"ask:{ask_id}")
+        if not a:
+            raise FlowError(f"no question {ask_id} on {rid}")
+        if a.get("answered") is not None:
+            raise FlowError(f"{ask_id} was already answered by {a['answered']['by']}")
+        if a["blocking"] and self.store.run(rid)["status"] != "AWAITING_REQUESTER":
+            raise FlowError(f"{rid} is not waiting for this answer")
+        ids = [o["id"] for o in a["options"]]
+        choices = [c for c in dict.fromkeys(choices or [])]
+        bad = [c for c in choices if c not in ids]
+        if bad:
+            raise FlowError(f"unknown option(s) {bad}; choose from {ids}")
+        if not a["multi"] and len(choices) > 1:
+            raise FlowError("choose one option")
+        text = (text or "").strip()
+        if not choices and not text and a["kind"] in ("project", "agent_question"):
+            raise FlowError("an answer is needed")
+        if not choices and text and not a["allow_text"] and a["kind"] not in ("scope", "existing"):
+            raise FlowError("choose from the options")
+        a["answered"] = {"by": actor, "choices": choices, "text": text, "at": now()}
+        self.store.put(rid, f"ask:{ask_id}", a)
+        self.p._decide(rid, f"ask:{ask_id}", DecisionKind.ANSWERED, actor,
+                       f"{a['question'][:200]} -> {', '.join(choices) or text[:300] or '(none)'}")
+        for inc in self.store.incidents_list(rid, "open"):
+            if inc["kind"] == "HUMAN_WAIT" and inc["data"].get("ask") == ask_id:
+                self.store.incident_update(inc["id"], status="resolved", action=f"answered by {actor}")
+        getattr(self, f"_apply_{a['kind']}")(rid, a, choices, text, actor)
+        return a
+
+    def answer_text(self, rid: str, text: str, actor: str) -> dict | None:
+        """A free-text answer (an e-mail reply, a Mochi message). Returns the answered question, or None when the text
+        could not be matched to its options (the requester is asked again, never guessed for)."""
+        a = self.open_ask(rid, blocking_only=False)
+        if a is None:
+            return None
+        choices = parse_choices(text, a)
+        if choices is None and not a["allow_text"]:
+            self.event(rid, f"could not read an answer to {a['id']} from: {text[:200]}", actor)
+            self.alert(rid, f"please answer {a['id']} with the option numbers, e.g. \"1, 3\" or \"all\"", "requester")
+            return None
+        return self.answer(rid, a["id"], choices or [], text if choices is None else "", actor)
+
+    # ------------------------------------------------------------------ stage: scope
+    SCOPE_MIN = 2
+
+    def scope(self, rid: str) -> None:
+        reqs = self.store.get(rid, "requirements", RequirementSet)
+        items = reqs.analysis.requirements
+        d = self._settings(rid).get("scope") or {}
+        covered = set(d.get("selected", [])) | set(d.get("parked", [])) | set(d.get("dropped", []))
+        new = [r for r in items if r.key not in covered]
+        if new and len(items) < int(os.environ.get("POA_SCOPE_MIN", self.SCOPE_MIN)) and not d:
+            self._settings(rid, scope={"selected": [r.key for r in items], "parked": [], "dropped": [],
+                                       "by": "policy", "at": now(), "note": "a single requirement needs no choice"})
+            new = []
+        if new:
+            opts = [{"id": r.key, "label": r.title, "detail": f"{r.priority.value} · "
+                     + (r.source_quotes[0].quote[:140] if r.source_quotes else r.description[:140])} for r in new]
+            q = (f"Your request describes {len(new)} things to build. Which should we build now? "
+                 "Anything you leave out is kept as parked and can be started later.")
+            self.ask(rid, "scope", q, opts, "SCOPE_CONFIRMED", multi=True)
+            return
+        self._apply_scope_filter(rid)
+        self.store.set_run_status(rid, "SCOPE_CONFIRMED", reason=self._scope_line(rid))
+
+    def _scope_line(self, rid: str) -> str:
+        d = self._settings(rid).get("scope") or {}
+        return f"scope: build {len(d.get('selected', []))}, parked {len(d.get('parked', []))}, dropped {len(d.get('dropped', []))}"
+
+    def _apply_scope(self, rid, a, choices, text, actor) -> None:
+        d = self._settings(rid).get("scope") or {"selected": [], "parked": [], "dropped": []}
+        if not choices and text and re.search(r"\b(all|everything)\b", text, re.I):
+            choices = [o["id"] for o in a["options"]]
+        offered = [o["id"] for o in a["options"]]
+        d["selected"] = sorted(set(d.get("selected", [])) | set(choices))
+        d["parked"] = sorted(set(d.get("parked", [])) | (set(offered) - set(choices)))
+        d.update(by=actor, at=now())
+        self._settings(rid, scope=d)
+        if not d["selected"]:
+            self.store.set_run_status(rid, "CANCELLED", actor=actor, reason="the requester chose not to build anything now")
+            return
+        self._apply_scope_filter(rid)
+        self.store.set_run_status(rid, a["next_status"], actor=actor, reason=self._scope_line(rid))
+
+    def _apply_scope_filter(self, rid: str) -> None:
+        reqs = self.store.get(rid, "requirements", RequirementSet)
+        keep = set((self._settings(rid).get("scope") or {}).get("selected", []))
+        items = reqs.analysis.requirements
+        if all(r.key in keep for r in items):
+            return
+        kept = [r for r in items if r.key in keep]
+        left = [r.key for r in items if r.key not in keep]
+        v = self.store.next_version(rid, "requirements")
+        self.store.put(rid, "requirements", reqs.model_copy(update={
+            "version": v, "based_on_version": reqs.version,
+            "analysis": reqs.analysis.model_copy(update={"requirements": kept}),
+            "issues": [*reqs.issues, ValidationIssue(severity=Severity.INFO, code="SCOPE_EXCLUDED",
+                                                     message=f"not in scope by the requester's choice: {', '.join(left)}",
+                                                     subject="scope", action_taken="kept as parked or dropped")]}))
+
+    # ------------------------------------------------------------------ stage: project
+    AUTO_MATCH, AUTO_GAP = .75, .15
+
+    def project(self, rid: str) -> None:
+        run, s = self.store.run(rid), self._settings(rid)
+        if s.get("project_confirmed"):
+            self.store.set_run_status(rid, "PROJECT_CONFIRMED", reason=f"project {run['project_id']}")
+            return
+        if run["project_root"] or s.get("project_archive") or (run["project_id"] and run["project_id"] != "new-project"):
+            self._confirm_project(rid, run["project_id"], "given with the request")
+            return
+        reqs = self.store.get(rid, "requirements", RequirementSet)
+        text = " ".join([run["title"], reqs.analysis.document_summary, *(r.title for r in reqs.analysis.requirements),
+                         *(h for r in reqs.analysis.requirements for h in r.search_hints)])
+        cands, source = self._find_projects(rid, text, reqs)
+        if cands and cands[0]["match"] >= self.AUTO_MATCH and (len(cands) == 1 or cands[0]["match"] - cands[1]["match"] >= self.AUTO_GAP):
+            self._confirm_project(rid, cands[0]["project"], f"best match from {source} ({cands[0].get('why') or cands[0]['match']})")
+            return
+        reg = cfg.projects()
+        if not cands:
+            cands = [{"project": pid, "match": 0, "why": ""} for pid in reg]
+        opts = [{"id": c["project"], "label": c["project"],
+                 "detail": (f"match {c['match']:.0%}" if c.get("match") else "") + (f" · {c['why']}" if c.get("why") else "")} for c in cands[:6]]
+        opts.append({"id": "new", "label": "A new project", "detail": "nothing exists yet"})
+        self.ask(rid, "project", "Which project is this request about?", opts, "PROJECT_CONFIRMED", allow_text=True)
+
+    def _find_projects(self, rid: str, text: str, reqs) -> tuple[list[dict], str]:
+        mem = self.agents["memory"]
+        if mem.connected:
+            msg = self.build(rid, "memory", "question", "PROJECT_LOOKUP",
+                             {"find_projects": {"text": text[:4000], "terms": sorted({h for r in reqs.analysis.requirements for h in r.search_hints})[:40]}})
+            d = self._deliver(msg)
+            for r in d.replies:
+                body = r.get("payload", r)
+                found = body.get("projects") if isinstance(body, dict) else None
+                if isinstance(found, list):
+                    return sorted([{"project": str(p.get("project")), "match": float(p.get("match", 0)), "why": str(p.get("why", ""))}
+                                   for p in found if isinstance(p, dict) and p.get("project")], key=lambda x: -x["match"]), "the memory agent"
+            if not d.ok:
+                self.event(rid, f"memory agent could not list projects ({d.error}); using the project register")
+        return cfg.match_projects(text), "the project register"
+
+    def _apply_project(self, rid, a, choices, text, actor) -> None:
+        pid = choices[0] if choices else text.strip()
+        if pid == "new":
+            pid = (text.strip() or self.store.run(rid)["title"])
+            pid = re.sub(r"[^a-z0-9]+", "-", pid.lower()).strip("-")[:60] or "new-project"
+            self._settings(rid, project_new=True)
+        self._confirm_project(rid, pid, f"chosen by {actor}", actor)
+
+    def _confirm_project(self, rid: str, pid: str, how: str, actor: str = "poa") -> None:
+        self.store.set_run_project(rid, pid)
+        reg = cfg.projects().get(pid)
+        self._settings(rid, project_confirmed={"project": pid, "how": how, "at": now(),
+                                               "repos": reg.repos if reg else [], "product_owner": reg.product_owner if reg else "",
+                                               "manager": reg.manager if reg else "", "jira_key": reg.jira_key if reg else ""})
+        self.store.set_run_status(rid, "PROJECT_CONFIRMED", actor=actor, reason=f"project {pid} ({how})")
+
+    # ------------------------------------------------------------------ stage: memory
+    def memory(self, rid: str) -> None:
+        s = self._settings(rid)
+        if s.get("memory_report") or s.get("memory_degraded"):
+            self.store.set_run_status(rid, "MEMORY_CHECKED", reason="memory already checked")
+            return
+        mem = self.agents["memory"]
+        if not mem.connected:
+            self._settings(rid, memory_source="poa-scan")
+            self.store.set_run_status(rid, "MEMORY_CHECKED", reason="memory agent not connected: POA's own code scan is used")
+            return
+        reqs = self.store.get(rid, "requirements", RequirementSet)
+        p = s.get("project_confirmed") or {}
+        payload = {"project": p.get("project", self.store.run(rid)["project_id"]), "repos": p.get("repos", []),
+                   "features": [{"key": r.key, "title": r.title, "description": r.description, "search_hints": r.search_hints}
+                                for r in reqs.analysis.requirements]}
+        attempt = (s.get("memory_request") or {}).get("attempt", 0) + 1
+        msg = self.build(rid, "memory", "question", "MEMORY_CHECK", payload, key_parts=("memory-check", attempt))
+        self._settings(rid, memory_request={"message_id": msg.message_id, "sent_at": self.clock(), "attempt": attempt})
+        self.store.set_run_status(rid, "AWAITING_MEMORY", reason=f"asked the memory agent about {len(payload['features'])} feature(s)")
+        self._queue(msg)
+        self.dispatch(rid)
+
+    def on_memory_result(self, rid: str, payload: dict, sender: str) -> None:
+        if self.store.run(rid)["status"] != "AWAITING_MEMORY":
+            self.event(rid, "memory answer arrived after the run moved on; stored only")
+            self.store.put(rid, "memory_report", payload)
+            return
+        feats = payload.get("features") or payload.get("results") or []
+        report = {"features": [f for f in feats if isinstance(f, dict)], "revision": payload.get("revision", ""),
+                  "from": sender, "at": now()}
+        self.store.put(rid, "memory_report", report)
+        self._settings(rid, memory_report=True)
+        for inc in self.store.incidents_list(rid, "open"):
+            if inc["kind"] == "TIMEOUT" and inc["agent"] == "memory":
+                self.store.incident_update(inc["id"], status="resolved", action="the memory agent answered")
+        exists = [f for f in report["features"] if str(f.get("status", "")).lower() == "exists"]
+        if exists:
+            opts = [{"id": str(f.get("key") or f.get("feature")), "label": str(f.get("key") or f.get("feature")),
+                     "detail": "already exists in " + ", ".join(map(str, f.get("where", [])[:3]))} for f in exists]
+            self.ask(rid, "existing", "Some of this already exists. Select the ones we should still change; the others "
+                                      "are kept as they are.", opts, "MEMORY_CHECKED", multi=True)
+            return
+        self.store.set_run_status(rid, "MEMORY_CHECKED", reason=self._memory_line(report))
+
+    @staticmethod
+    def _memory_line(report: dict) -> str:
+        c: dict[str, int] = {}
+        for f in report.get("features", []):
+            k = str(f.get("status", "unknown")).lower()
+            c[k] = c.get(k, 0) + 1
+        return "memory agent: " + (", ".join(f"{v} {k}" for k, v in sorted(c.items())) or "no features")
+
+    def _apply_existing(self, rid, a, choices, text, actor) -> None:
+        keep_as_is = [o["id"] for o in a["options"] if o["id"] not in choices]
+        if keep_as_is:
+            d = self._settings(rid).get("scope") or {"selected": [], "parked": [], "dropped": []}
+            d["selected"] = [k for k in d.get("selected", []) if k not in keep_as_is]
+            d["dropped"] = sorted(set(d.get("dropped", [])) | set(keep_as_is))
+            self._settings(rid, scope=d)
+            self._apply_scope_filter(rid)
+            if not d["selected"]:
+                self.store.set_run_status(rid, "CANCELLED", actor=actor, reason="everything requested already exists")
+                return
+        self.store.set_run_status(rid, "MEMORY_CHECKED", actor=actor,
+                                  reason=f"existing features kept as they are: {', '.join(keep_as_is) or 'none'}")
+
+    def memory_fallback(self, rid: str, why: str) -> None:
+        if self.store.run(rid)["status"] != "AWAITING_MEMORY":
+            return
+        self._settings(rid, memory_degraded=True, memory_source="poa-scan")
+        self.store.set_run_status(rid, "MEMORY_CHECKED", reason=f"{why}: continuing with POA's own code scan; "
+                                                                "the plan will need a person's approval")
+
+    def memory_context(self, rid: str) -> str:
+        """The memory agent's answer as text for gap analysis (empty when it was not used)."""
+        rep = self.p._latest_dict(rid, "memory_report")
+        if not rep:
+            return ""
+        lines = [f"Memory agent answer (revision {rep.get('revision') or 'unknown'}):"]
+        for f in rep.get("features", []):
+            lines.append(f"- {f.get('key') or f.get('feature')}: {f.get('status')}; where: {', '.join(map(str, f.get('where', [])))}; "
+                         f"tests: {', '.join(map(str, f.get('tests', [])))}; {f.get('notes', '')}")
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------ stage: hand-off to the TDRF agent
+    def handoff(self, rid: str) -> None:
+        run, s = self.store.run(rid), self._settings(rid)
+        plan = self.store.get(rid, "plan", Plan)
+        reqs = self.store.get(rid, "requirements", RequirementSet)
+        proj = s.get("project_confirmed") or {}
+        requester = s.get("requester", "")
+        owner = proj.get("product_owner", "")
+        if not requester and not owner:
+            self.monitor.raise_(rid, "ASSIGNMENT", "error", "no requester and no product owner for "
+                                f"{run['project_id']}: the TDRF agent cannot assign it", dedupe=f"{rid}:assignment")
+        try:
+            ranked = {t["key"]: t for t in self.p.hub.invoke("prioritizer", {"run_id": rid}, caller="poa:flow")["tasks"]}
+        except Exception:  # noqa: BLE001 - priorities are advisory
+            ranked = {}
+        where = {}
+        for f in (self.p._latest_dict(rid, "memory_report") or {}).get("features", []):
+            where[str(f.get("key") or f.get("feature"))] = [re.sub(r":\d+$", "", str(w)) for w in f.get("where", [])]
+        tasks = []
+        for t in sorted(plan.draft.tasks, key=lambda t: -(ranked.get(t.key, {}).get("score") or 0)):
+            res = sorted({f"{run['project_id']}/{w.strip('/')}" for w in [*(w for k in t.requirement_keys for w in where.get(k, [])),
+                                                                         *t.files_hint] if w and w.strip('/')})
+            blocked = sorted({holder for r in res if (holder := self.store.lock_claim(r, rid)) != rid})
+            tasks.append({"key": t.key, "title": t.title, "type": t.type.value, "description": t.description,
+                          "requirement_keys": t.requirement_keys, "depends_on": t.depends_on,
+                          "priority": ranked.get(t.key, {}).get("score"), "code_areas": res, "blocked_by_requests": blocked})
+        gap = self.p._latest_dict(rid, "gap") or {}
+        payload = {
+            "title": run["title"], "project": proj or {"project": run["project_id"]},
+            "requester": requester, "fallback_owner": owner, "channel": s.get("channel", ""),
+            "scope": s.get("scope") or {}, "memory": {"source": s.get("memory_source", "memory-agent"),
+                                                      "degraded": bool(s.get("memory_degraded"))},
+            "requirements": [{"key": r.key, "title": r.title, "priority": r.priority.value, "description": r.description,
+                              "acceptance_criteria": [c.statement for c in r.acceptance_criteria]} for r in reqs.analysis.requirements],
+            "impact": [{"requirement": f.get("requirement_key"), "classification": f.get("classification"),
+                        "required_changes": f.get("required_changes"), "impacts": f.get("impacts")}
+                       for f in (gap.get("analysis") or {}).get("findings", [])],
+            "tasks": tasks,
+            "links": {"architecture_brief": f"/api/runs/{rid}/handoff/architecture.md", "readback": f"/api/runs/{rid}/handoff/readback.md",
+                      "report": f"/api/runs/{rid}/report"}}
+        msg = self.build(rid, "tdrf", "handoff", "PLANNED", payload, key_parts=("handoff", plan.version))
+        self._settings(rid, pipeline_stage="PLANNED", stage_times={"PLANNED": self.clock()})
+        self.store.set_run_status(rid, "HANDED_OFF", reason=f"plan v{plan.version} handed to the TDRF agent: {len(tasks)} task(s)")
+        self._queue(msg)
+        self.dispatch(rid)
+
+    # ------------------------------------------------------------------ messages out
+    def build(self, rid: str, to: str, type_: str, stage: str, payload: dict, task_key: str = "", reply_to: str = "",
+              key_parts: tuple = ()) -> Msg:
+        s = self._settings(rid)
+        seq = int(s.get("seq_out", 0)) + 1
+        self._settings(rid, seq_out=seq)
+        key = key_for(rid, to, type_, stage, task_key, *(key_parts or (json.dumps(payload, sort_keys=True, default=str),)))
+        return Msg(message_id=new_id(), request_id=rid, tdrf_id=s.get("tdrf_id", ""), task_key=task_key,
+                   sender="poa", receiver=to, type=type_, stage=stage, seq=seq, idempotency_key=key, reply_to=reply_to,
+                   sent_at=now_iso(), payload=payload)
+
+    def _queue(self, msg: Msg) -> bool:
+        return self.store.msg_add({"id": msg.message_id, "run_id": msg.request_id, "direction": "out", "sender": "poa",
+                                   "receiver": msg.receiver, "type": msg.type, "stage": msg.stage, "task_key": msg.task_key,
+                                   "seq": msg.seq, "idempotency_key": msg.idempotency_key, "reply_to": msg.reply_to,
+                                   "payload": msg.wire(), "status": "pending", "attempts": 0, "next_at": 0.0, "last_error": ""})
+
+    def send(self, rid: str, to: str, type_: str, stage: str, payload: dict, task_key: str = "", reply_to: str = "",
+             key_parts: tuple = ()) -> str:
+        msg = self.build(rid, to, type_, stage, payload, task_key, reply_to, key_parts)
+        self._queue(msg)
+        return msg.message_id
+
+    def _deliver(self, msg: Msg) -> Delivery:
+        """One synchronous call, not through the outbox (used for quick lookups); logged both ways."""
+        agent = self.agents[msg.receiver]
+        self._queue(msg)
+        d = self.transport(agent, msg.wire())
+        self.store.msg_update(msg.message_id, status="acked" if d.ok else "failed", attempts=1, last_error=d.error)
+        for r in d.replies:
+            self.receive(r, via=msg.receiver, process=False)
+        return d
+
+    def dispatch(self, rid: str | None = None, limit: int = 50) -> int:
+        """Send what is due. Safe to call from several places at once (each message is claimed first)."""
+        sent = 0
+        for m in self.store.msg_list(rid, status="pending", direction="out", limit=limit):
+            if m["next_at"] > self.clock() or not self.store.msg_claim(m["id"], m["attempts"]):
+                continue
+            agent = self.agents.get(m["receiver"])
+            if agent is None or not agent.connected:
+                self.store.msg_update(m["id"], attempts=m["attempts"], next_at=self.clock() + 300,
+                                      last_error="agent not connected yet")
+                self.monitor.raise_(m["run_id"], "NOT_CONNECTED", "warning",
+                                    f"{m['receiver']} is not connected yet; its message is queued",
+                                    agent=m["receiver"], dedupe=f"{m['run_id']}:notconn:{m['receiver']}")
+                continue
+            d = self.transport(agent, m["payload"])
+            n = m["attempts"] + 1
+            if d.ok:
+                sent += 1
+                self.store.msg_update(m["id"], status="acked", last_error="")
+                for inc in self.store.incidents_list(m["run_id"], "open"):
+                    if inc["agent"] == m["receiver"] and inc["kind"] in ("NOT_CONNECTED", "DELIVERY_FAILED"):
+                        self.store.incident_update(inc["id"], status="resolved", action="delivered")
+                for r in d.replies:
+                    self.receive(r, via=m["receiver"])
+            elif d.temporary and n < MAX_ATTEMPTS:
+                self.store.msg_update(m["id"], next_at=self.clock() + BACKOFF[n], last_error=d.error)
+            else:
+                self.store.msg_update(m["id"], status="failed", last_error=d.error)
+                kind = "DELIVERY_FAILED" if d.temporary else "AGENT_REJECTED"
+                self.monitor.raise_(m["run_id"], kind, "error", f"{m['receiver']}: {d.error} after {n} attempt(s)",
+                                    agent=m["receiver"], task_key=m["task_key"], dedupe=f"{m['run_id']}:{kind}:{m['id']}",
+                                    data={"message_id": m["id"], "status": d.status})
+        return sent
+
+    def command(self, rid: str, to: str, action: str, task_key: str = "", reason: str = "", actor: str = "poa") -> str:
+        if action not in COMMANDS:
+            raise FlowError(f"command must be one of {COMMANDS}")
+        if to not in self.agents:
+            raise FlowError(f"unknown agent {to}")
+        mid = self.send(rid, to, "command", "", {"action": action, "reason": reason, "by": actor}, task_key=task_key,
+                        key_parts=("command", action, task_key, self.clock()))
+        self.event(rid, f"command {action} to {to}{' for ' + task_key if task_key else ''}: {reason}", actor)
+        self.dispatch(rid)
+        return mid
+
+    # ------------------------------------------------------------------ messages in
+    def receive(self, wire: dict, via: str | None = None, process: bool = True) -> dict:
+        try:
+            msg = Msg.model_validate(wire)
+        except ValueError as e:
+            raise FlowError(f"not a poa.msg/v1 message: {str(e)[:300]}")
+        if via and msg.sender != via:
+            raise FlowError(f"message says it is from {msg.sender} but was sent by {via}")
+        if msg.sender != "poa" and msg.sender not in self.agents:
+            raise FlowError(f"unknown sender {msg.sender}")
+        try:
+            run = self.store.run(msg.request_id)
+        except Exception:
+            raise FlowError(f"unknown request {msg.request_id}")
+        rid = run["id"]
+        key = msg.idempotency_key or key_for(msg.message_id, json.dumps(msg.payload, sort_keys=True, default=str))
+        mid = msg.message_id or new_id()
+        if not self.store.msg_add({"id": mid if not self.store.msg_get(mid) else new_id(), "run_id": rid, "direction": "in",
+                                   "sender": msg.sender, "receiver": msg.receiver, "type": msg.type, "stage": msg.stage,
+                                   "task_key": msg.task_key, "seq": msg.seq, "idempotency_key": key, "reply_to": msg.reply_to,
+                                   "payload": msg.wire(), "status": "received", "attempts": 0, "next_at": 0.0, "last_error": ""}):
+            return {"accepted": True, "duplicate": True}
+        s = self._settings(rid)
+        last = (s.get("seq_in") or {}).get(msg.sender, 0)
+        if msg.seq and msg.seq <= last:
+            self.monitor.raise_(rid, "OUT_OF_ORDER", "warning", f"{msg.sender} message seq {msg.seq} after {last}",
+                                agent=msg.sender, dedupe=f"{rid}:ooo:{msg.sender}:{msg.seq}")
+        if msg.seq > last:
+            self._settings(rid, seq_in={**(s.get("seq_in") or {}), msg.sender: msg.seq})
+        if msg.tdrf_id and not s.get("tdrf_id"):
+            self._settings(rid, tdrf_id=msg.tdrf_id)
+        if process:
+            self._route(rid, msg)
+        return {"accepted": True, "duplicate": False}
+
+    def _route(self, rid: str, msg: Msg) -> None:
+        t = msg.type
+        if t == "ack":
+            if msg.reply_to and (m := self.store.msg_get(msg.reply_to)) and m["direction"] == "out":
+                self.store.msg_update(m["id"], status="acked")
+            return
+        if t == "status":
+            st = self._settings(rid).get("agent_status") or {}
+            st[msg.sender] = {**msg.payload, "at": self.clock(), "task_key": msg.task_key}
+            self._settings(rid, agent_status=st)
+            return
+        if t == "command":
+            raise FlowError("agents do not send commands to POA; send a question instead")
+        if t == "error":
+            self.monitor.raise_(rid, "AGENT_ERROR", "error", f"{msg.sender}: {msg.payload.get('message') or msg.payload.get('error') or msg.payload}",
+                                agent=msg.sender, task_key=msg.task_key, dedupe=f"{rid}:err:{msg.sender}:{msg.task_key}:{msg.payload.get('code', '')}",
+                                data={"code": str(msg.payload.get("code", "")), "message_id": msg.message_id})
+            return
+        if t == "question":
+            q = str(msg.payload.get("question") or msg.payload.get("text") or "")
+            opts = [{"id": str(i + 1), "label": str(o)} for i, o in enumerate(msg.payload.get("options", []) or [])]
+            self.ask(rid, "agent_question", f"{self.agents[msg.sender].name} asks: {q}", opts, "", allow_text=True,
+                     blocking=False, meta={"agent": msg.sender, "message_id": msg.message_id, "task_key": msg.task_key})
+            return
+        if msg.sender == "memory" and t in ("result", "answer"):
+            req = self._settings(rid).get("memory_request") or {}
+            if msg.stage == "MEMORY_CHECKED" or (req and msg.reply_to == req.get("message_id")) or "features" in msg.payload:
+                self.on_memory_result(rid, msg.payload, msg.sender)
+                return
+        if t in ("handoff", "result") and msg.stage:
+            if msg.payload.get("tdrf_id"):
+                self._settings(rid, tdrf_id=str(msg.payload["tdrf_id"]))
+            self.monitor.stage_event(rid, msg)
+
+    def _apply_agent_question(self, rid, a, choices, text, actor) -> None:
+        meta = a["meta"]
+        chosen = [o["label"] for o in a["options"] if o["id"] in choices]
+        self.send(rid, meta["agent"], "answer", "", {"answer": text or ", ".join(chosen), "by": actor},
+                  task_key=meta.get("task_key", ""), reply_to=meta.get("message_id", ""), key_parts=("answer", a["id"]))
+        self.dispatch(rid)
+
+    # ------------------------------------------------------------------ periodic work
+    def tick(self) -> dict:
+        """Send what is due, run the monitor, let the resolver act. Idempotent; call it as often as you like."""
+        sent = self.dispatch()
+        raised = self.monitor.check_all()
+        handled = self.resolver.handle_open()
+        if self._broadcast_cancellations():
+            sent += self.dispatch()                              # cancellations go out now, not on the next tick
+        return {"sent": sent, "raised": raised, "handled": handled}
+
+    def _broadcast_cancellations(self) -> int:
+        n = 0
+        for r in self.store.runs():
+            if r["status"] != "CANCELLED":
+                continue
+            s = self.p.settings(r["id"])
+            if s.get("flow") != "team" or s.get("cancel_broadcast") or s.get("pipeline_stage") is None:
+                continue
+            told = sorted({m["receiver"] for m in self.store.msg_list(r["id"], direction="out") if m["receiver"] in self.agents})
+            for a in told:
+                self.send(r["id"], a, "command", "", {"action": "cancel", "reason": "the request was cancelled"},
+                          key_parts=("cancel",))
+            self.store.locks_release(r["id"])
+            self._settings(r["id"], cancel_broadcast=True)
+            self.event(r["id"], f"cancellation sent to {', '.join(told) or 'no agent'}")
+            n += len(told)
+        return n
+
+    # ------------------------------------------------------------------ for people and agents
+    def timeline(self, rid: str) -> dict:
+        s = self._settings(rid)
+        return {"request_id": rid, "flow": s.get("flow", "internal"), "tdrf_id": s.get("tdrf_id", ""), "status": self.store.run(rid)["status"],
+                "pipeline_stage": s.get("pipeline_stage"), "scope": s.get("scope"), "project": s.get("project_confirmed"),
+                "memory": {"source": s.get("memory_source"), "degraded": bool(s.get("memory_degraded")),
+                           "report": self.p._latest_dict(rid, "memory_report")},
+                "asks": self.asks(rid), "agent_status": s.get("agent_status") or {},
+                "messages": [{k: m[k] for k in ("id", "direction", "sender", "receiver", "type", "stage", "task_key", "seq",
+                                                "status", "attempts", "last_error", "created_at")} for m in self.store.msg_list(rid)],
+                "incidents": self.store.incidents_list(rid), "locks": self.store.locks_of(rid)}
+
+
+def parse_choices(text: str, a: dict) -> list[str] | None:
+    """Read option choices out of free text: "all", "none", "1, 3", option ids (REQ-2) or option labels."""
+    t = text.strip().lower()
+    opts = a["options"]
+    if not t:
+        return None
+    first = t.splitlines()[0]
+    if re.search(r"\b(all|everything|all of them)\b", first):
+        return [o["id"] for o in opts]
+    if re.search(r"\b(none|nothing|keep (them|it) as (they are|it is)|no changes?)\b", first) and a["multi"]:
+        return []
+    found = []
+    for o in opts:
+        if re.search(rf"(?<![\w-]){re.escape(o['id'].lower())}(?![\w-])", t) or (len(o["label"]) > 3 and o["label"].lower() in t):
+            found.append(o["id"])
+    for n in re.findall(r"(?<![\w-])(\d{1,2})(?![\w-])", first):
+        i = int(n) - 1
+        if 0 <= i < len(opts) and opts[i]["id"] not in found:
+            found.append(opts[i]["id"])
+    if not found:
+        return None
+    return found if a["multi"] else found[:1]

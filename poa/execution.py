@@ -264,6 +264,12 @@ class ExecutionMixin:
                 self.store.log_event(rid, f"task:{row['key']}", "orchestrator", f"invalid agent result rejected: {str(e)[:500]}")
                 p.replace(p.with_name(f"{row['key']}.result.rejected-{stamp}.json"))
                 continue
+            if (result.request_id and result.request_id != rid) or (result.task_key and result.task_key != row["key"]):
+                self.store.log_event(rid, f"task:{row['key']}", "orchestrator",
+                                     f"result names request {result.request_id or '-'} / task {result.task_key or '-'}, "
+                                     f"not {rid} / {row['key']} (C1 mismatch); rejected")
+                p.replace(p.with_name(f"{row['key']}.result.rejected-{stamp}.json"))
+                continue
             if result.task_id != row["id"] or result.contract_version != row["contract_version"]:
                 self.store.log_event(rid, f"task:{row['key']}", "orchestrator",
                                      f"result for {result.task_id}@v{result.contract_version} does not match the dispatched "
@@ -496,6 +502,38 @@ class ExecutionMixin:
         self.store.transition_task(row["id"], TaskState.READY, actor, f"manual retry: {reason}", contract_version=nxt.version)
         if self.store.run(rid)["status"] == "NEEDS_ATTENTION":
             self.store.set_run_status(rid, "EXECUTING", actor=actor, reason=f"{key} retried")
+
+    def reopen_task(self, rid: str, key: str, actor: str, feedback: str) -> None:
+        """A person (e.g. a pull-request reviewer) asks for changes to work POA verified or is verifying. The task goes
+        back to its agent with the feedback in a new contract version; it is not counted against the retry budget."""
+        row = self.store.task(f"{rid}:{key}")
+        if row["state"] == TaskState.VERIFICATION_PENDING.value:
+            self.store.transition_task(row["id"], TaskState.FAILED, actor, f"changes requested: {feedback[:400]}",
+                                       {"category": FailureCategory.EXECUTION.value})
+            contract = self._contract(rid, key, row["contract_version"])
+            if row["attempts"] >= contract.retry_policy.max_attempts:     # a human asked: allow one more attempt
+                nxt = contract.model_copy(update={"retry_policy": contract.retry_policy.model_copy(
+                    update={"max_attempts": row["attempts"] + 1})})
+                self.store.replace(rid, f"contract:{key}", row["contract_version"], nxt)
+            self._record_failure(rid, key, row["attempts"], FailureCategory.EXECUTION, "changes requested by a reviewer",
+                                 feedback, "pending recovery", "RECOVERING")
+            return
+        if row["state"] != TaskState.VERIFIED.value:
+            raise self.Error(f"{key} is {row['state']}; only verified tasks or tasks being verified can be reopened")
+        contract = self._contract(rid, key, row["contract_version"])
+        nxt = contract.model_copy(update={"previous_attempts": [*contract.previous_attempts, feedback],
+                                          "workspace": "", "base_ref": "",
+                                          "retry_policy": contract.retry_policy.model_copy(
+                                              update={"max_attempts": row["attempts"] + 1})})
+        nxt.version = self.store.next_version(rid, f"contract:{key}")
+        nxt.contract_id = f"{nxt.task_id}@v{nxt.version}"
+        from .pipeline import contract_hash
+        nxt.content_hash = contract_hash(nxt)
+        self.store.put(rid, f"contract:{key}", nxt)
+        self.store.transition_task(row["id"], TaskState.RETRYING, actor, f"reopened: {feedback[:400]}",
+                                   contract_version=nxt.version)
+        if self.store.run(rid)["status"] in ("COMPLETED", "COMPLETED_WITH_ISSUES", "NEEDS_ATTENTION"):
+            self.store.set_run_status(rid, "EXECUTING", actor=actor, reason=f"{key} reopened: changes requested")
 
     def reassign_task(self, rid: str, key: str, agent_id: str, actor: str, reason: str) -> None:
         """Human routing override (MP §7): new contract version for another capable agent."""

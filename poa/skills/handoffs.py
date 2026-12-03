@@ -166,7 +166,10 @@ def jira_tickets(p, rid: str, project_key: str | None = None, base_branch: str |
             "fields": {"project": {"key": project_key}, "issuetype": {"name": TYPE_JIRA.get(c.type.value, "Task")},
                        "summary": f"[{key}] {c.title}"[:250], "description": desc,
                        "priority": {"name": PRIORITY_JIRA.get(c.priority.value, "Medium")}, "labels": labels},
-            "poa": {"run_id": rid, "task_key": key, "contract_id": c.contract_id, "requirement_keys": c.parent_requirement_keys,
+            "poa": {"run_id": rid, "task_key": key, "contract_id": c.contract_id,
+                    "correlation": {"request_id": rid, "task_key": key, "ticket_key": ((p._latest_dict(rid, f"jira:{key}") or {})
+                                                                                        .get("issue_key", "")),
+                                    "contract": "poa.c1/v1"}, "requirement_keys": c.parent_requirement_keys,
                     "requirement_criteria": c.requirement_criteria, "depends_on": [x.split(":")[-1] for x in c.dependencies],
                     "target": {"repo": d["run"]["project_id"], "base_branch": base_branch,
                                "branch": f"agent/{rid.lower()}-{key.lower()}"},
@@ -305,7 +308,7 @@ def envelope(p, rid: str) -> dict:
     except Exception:
         ranked = []
     base = f"/api/runs/{rid}"
-    return {"schema": "poa.handoff/v1", "run_id": rid, "title": d["run"]["title"], "project": d["run"]["project_id"],
+    return {"schema": "poa.handoff/v1", "run_id": rid, "request_id": rid, "title": d["run"]["title"], "project": d["run"]["project_id"],
             "branch": os.environ.get("POA_DEFAULT_BRANCH", "dev"), "status": status, "updated_at": d["run"]["updated_at"],
             "channel": d["settings"].get("channel", ""), "requester": d["settings"].get("requester", ""),
             "snapshot": _snapshot(d), "gates": gates,

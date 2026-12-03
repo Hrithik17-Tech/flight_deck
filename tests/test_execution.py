@@ -384,7 +384,7 @@ def test_notifications_on_human_decisions(tmp_path, monkeypatch):
     import time
     from poa.notify import Notifier
     sent = []
-    monkeypatch.setattr(httpx, "post", lambda url, json=None, timeout=None: sent.append((url, json)) or httpx.Response(200))
+    monkeypatch.setattr(httpx, "post", lambda url, json=None, timeout=None, headers=None: sent.append((url, json, headers or {})) or httpx.Response(200))
     p, _ = make(tmp_path)
     p.store.on_status = Notifier(p.store, "https://hooks.example/x", "text", "https://poa.example")
     rid = p.start("Leave", [INPUTS / "leave-enhancements-brd.md", INPUTS / "hr-sync-meeting.vtt"], [], DEMO)
@@ -395,6 +395,7 @@ def test_notifications_on_human_decisions(tmp_path, monkeypatch):
         time.sleep(0.05)
     assert sent and "needs answers to clarification questions" in sent[0][1]["text"]
     assert f"https://poa.example/#/runs/{rid}" in sent[0][1]["text"]
+    assert sent[0][2]["X-POA-Request-Id"] == rid and sent[0][2]["Idempotency-Key"]     # C1 on every webhook
     p.store.on_status = Notifier(p.store, "https://hooks.example/x", "json")
     monkeypatch.setattr(httpx, "post", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")))
     p.clarify(rid, "Threshold is 5 working days.", "priya")

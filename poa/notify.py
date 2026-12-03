@@ -44,7 +44,9 @@ class Notifier:
         link = f"{self.public_url}/#/runs/{run['id']}"
         what = NOTIFY_STATUSES[new]
         if self.fmt == "json":
-            return {"event": "poa.run.status", "run_id": run["id"], "title": run["title"], "project": run["project_id"],
+            from .integrations.correlation import Correlation
+            return {"event": "poa.run.status", "correlation": Correlation(run["id"]).with_key("status", new).as_dict(),
+                    "run_id": run["id"], "title": run["title"], "project": run["project_id"],
                     "from": old, "to": new, "summary": what, "reason": reason, "url": link,
                     "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         return {"text": f"[POA] {run['title']} ({run['id']}) {what}. {reason[:300]}\n{link}"}
@@ -58,7 +60,9 @@ class Notifier:
 
     def _send(self, rid: str, body: dict) -> None:
         try:
-            r = httpx.post(self.url, json=body, timeout=self.timeout)
+            from .integrations.correlation import Correlation
+            r = httpx.post(self.url, json=body, timeout=self.timeout,
+                           headers=Correlation(rid).with_key("notify", body.get("to", ""), body.get("text", "")).headers())
             if r.status_code >= 400:
                 raise httpx.HTTPStatusError(f"webhook returned {r.status_code}", request=r.request, response=r)
         except Exception as e:  # never let a notification failure affect the run

@@ -76,6 +76,11 @@ def process_raw(p, raw: bytes, channel: str, locked: Callable | None = None) -> 
         elif kind == "new_requirement":
             rid = start_run(p, mail, raw)
             p.store.mail_update(mid, status="done", kind=kind, run_id=rid, detail=why)
+        elif kind == "clarification" and (p.store.run(rid)["status"] == "AWAITING_REQUESTER"
+                                          or p.flow.open_ask(rid, blocking_only=False)):
+            done = locked(rid, lambda: p.flow.answer_text(rid, text, actor))
+            p.store.mail_update(mid, status="done", kind=kind, run_id=rid,
+                                detail=(f"answered {done['id']}" if done else "could not read an answer; asked again"))
         elif kind == "clarification":
             note = text + (f"\n\n(attachments: {', '.join(a['filename'] for a in mail['attachments'])})"
                            if mail["attachments"] else "")
@@ -236,6 +241,7 @@ class MailPoller:
 OUTBOUND = {"INTAKE_REVIEW": "a source could not be read reliably",
             "AWAITING_CLARIFICATION": "POA needs a few answers before planning",
             "AWAITING_PLAN_APPROVAL": "the plan is ready for approval in the dashboard",
+            "AWAITING_REQUESTER": "POA needs your choice before it continues",
             "NEEDS_ATTENTION": "some tasks are blocked and need a decision",
             "COMPLETED": "all work was delivered and independently verified"}
 
@@ -267,6 +273,13 @@ class EmailReplier:
             for q in (reqs.clarification_reasons if reqs else []):
                 lines.append(f"  - {q}")
             lines += ["", "Reply to this e-mail with your answers (keep the [RUN-…] tag in the subject)."]
+        if new == "AWAITING_REQUESTER":
+            a = self.p.flow.open_ask(rid)
+            if a:
+                lines.append(a["question"])
+                lines += [f"  {i}. {o['label']}" + (f" ({o['detail']})" if o.get("detail") else "") for i, o in enumerate(a["options"], 1)]
+                lines += ["", "Reply with the numbers you choose (for example \"1, 3\"), \"all\" or \"none\"."
+                          if a["multi"] else "Reply with one number" + (" or write your answer." if a["allow_text"] else ".")]
         public = os.environ.get("POA_PUBLIC_URL", "")
         if public:
             lines += ["", f"Details: {public.rstrip('/')}/#/runs/{rid}"]

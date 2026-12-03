@@ -122,6 +122,22 @@ Other agents fetch them with `Authorization: Bearer $POA_AGENT_TOKEN`, or call t
   Build Agent's permissions.
 - **Stale is said out loud.** Every handoff names the project snapshot it was built from.
 
+## Track A connections (built; waiting for the real neighbours)
+
+Each piece works against a test double today. It needs its neighbour before the Phase 2 exit test ("against the real
+neighbour, not a mock"):
+
+| Piece | Needs |
+|---|---|
+| C1 request ID on every message, log line and webhook | nothing |
+| Per-agent tokens with scopes | each agent owner to receive its token; then `POA_AGENT_TOKEN_RETIRED=1` |
+| Jira sync (`jira-sync` sub-agent) | Jira credentials, or the Jira Agent's API (POA uses the proposed contract in `poa/integrations/jira.py` until one is published) |
+| Pull-request result bridge (`pr-result-bridge`) | Repo Relay's repository to send GitHub or EventBridge events to POA |
+| CodeCommit reader | Track H's read-only CodeCommit role; the Context Agent writing `repo-context.md` |
+| Flight Control gate adapter (C7) | Flight Control's event URL and the Step Functions state machine |
+
+Example messages: [docs/contracts](../contracts/README.md).
+
 ## Open items that need an owner
 
 | # | Item | Who |

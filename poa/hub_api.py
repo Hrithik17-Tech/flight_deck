@@ -4,8 +4,8 @@ Hub (shared by every agent):
   GET  /api/hub                      sub-agents, schemas, live load (running / waiting / calls / latency / callers)
   POST /api/hub/{id}                 {"input": {...}, "priority": 0-100, "idempotency_key": "..."} -> result
   POST /mcp                          MCP over Streamable HTTP (JSON): initialize, tools/list, tools/call
-  Auth: dashboard login, or `Authorization: Bearer $POA_AGENT_TOKEN` for agents. Agents name themselves with the
-  `X-POA-Agent` header (shown in the hub's caller statistics).
+  Auth: dashboard login, or an agent token with scope `hub` (poa.integrations.agent_auth). A named token identifies
+  the caller; with the legacy shared token agents name themselves with the `X-POA-Agent` header.
 
 E-mail:
   POST /api/inbound/email            inbound-mail webhook (raw MIME, SendGrid, Mailgun, Postmark); token
@@ -26,15 +26,16 @@ from .hub import HubError
 
 
 def agent_token_ok(request: Request) -> bool:
-    tok = os.environ.get("POA_AGENT_TOKEN", "")
-    return bool(tok) and hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {tok}")
+    """True when the request carries a valid agent token (set by the server middleware, poa.integrations.agent_auth)."""
+    return getattr(request.state, "agent", None) is not None
 
 
 def register(app: FastAPI, p, worker, session_user, users: dict, serverless: bool, start_poller: bool = False) -> None:
     def caller_of(request: Request) -> str:
         agent = (request.headers.get("x-poa-agent") or "").strip()[:60]
-        if agent_token_ok(request):
-            return f"agent:{agent or 'remote'}"
+        principal = getattr(request.state, "agent", None)
+        if principal is not None:                   # named token: the token decides who called, not the header
+            return principal.caller if principal.source != "legacy" else f"agent:{agent or 'remote'}"
         user = session_user(request) if users else None
         return f"user:{user}" if user else f"agent:{agent or 'local'}"
 
@@ -73,7 +74,7 @@ def register(app: FastAPI, p, worker, session_user, users: dict, serverless: boo
 
     @app.post("/mcp")
     async def mcp(request: Request):
-        open_local = not users and not serverless and not os.environ.get("POA_AGENT_TOKEN")
+        open_local = not users and not serverless and not p.agent_auth.configured()
         if not (open_local or agent_token_ok(request) or (users and session_user(request))):
             return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "unauthorized"}},
                                 status_code=401)

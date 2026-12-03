@@ -152,6 +152,16 @@ def main(argv: list[str] | None = None) -> int:
     ml = sub.add_parser("mail", help="e-mail intake: poll the IMAP mailbox, or import .eml files")
     ml.add_argument("action", choices=["poll", "import"])
     ml.add_argument("files", nargs="*", type=Path)
+    at = sub.add_parser("agent-token", help="a token per agent with scopes (replaces the shared POA_AGENT_TOKEN)")
+    at.add_argument("action", choices=["issue", "list", "revoke"])
+    at.add_argument("name", nargs="?", default="")
+    at.add_argument("--scopes", default="", help="comma-separated: hub, handoff:read, result:write, scm:events, "
+                                                 "jira:events, gates, or *")
+    at.add_argument("--note", default="")
+    ig = sub.add_parser("integrations", help="Jira / Flight Control sync for a run")
+    ig.add_argument("action", choices=["sync", "status"])
+    ig.add_argument("run_id")
+    ig.add_argument("--pull", action="store_true", help="also read Jira statuses back")
     sub.add_parser("list")
     rep = sub.add_parser("report")
     rep.add_argument("run_id")
@@ -195,9 +205,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "run":
             from .intel.archive import ArchiveError, from_github, from_upload
+            from .intel.codecommit import from_codecommit, is_codecommit
             try:
                 archive = (from_upload(args.project_zip.read_bytes(), args.project_zip.name) if args.project_zip else
-                           from_github(args.project_repo) if args.project_repo else None)
+                           (from_codecommit if is_codecommit(args.project_repo or "") else from_github)(args.project_repo)
+                           if args.project_repo else None)
             except ArchiveError as e:
                 raise WorkflowError(f"project: {e}")
             rid = p.start(args.title, args.source, args.text, args.project, args.project_id, args.approval_mode,
@@ -285,6 +297,20 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "knowledge":
             for k in p.knowledge.list(args.project):
                 print(f"{k['status']:10} {k['provenance']:18} {k['kind']:9} {k['key'][:60]:60} <- {k['source']}")
+        elif args.cmd == "agent-token":
+            if args.action == "issue":
+                token = p.agent_auth.issue(args.name, [s.strip() for s in args.scopes.split(",") if s.strip()], args.note,
+                                           os.environ.get("POA_ACTOR", "cli"))
+                print(f"{args.name}: {token}\n(shown once: put it in the agent's secret store)")
+            elif args.action == "revoke":
+                print("revoked" if p.agent_auth.revoke(args.name) else f"no live token named {args.name}")
+            else:
+                print(json.dumps(p.agent_auth.describe(), indent=1))
+        elif args.cmd == "integrations":
+            if args.action == "sync":
+                print(json.dumps(p.integrations.sync(args.run_id, force=True, pull=args.pull), indent=1))
+            else:
+                print(json.dumps(p.integrations.configured(), indent=1))
         elif args.cmd == "mail":
             from .mail import poll_imap, process_raw
             if args.action == "poll":

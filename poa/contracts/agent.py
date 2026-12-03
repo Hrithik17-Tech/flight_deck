@@ -74,6 +74,27 @@ class EvidenceItem(Strict):
     content: str
 
 
+class PullRequestRef(Strict):
+    """C6: the pull request an agent opened (Build Agent / Repo Relay). A human merges it, never an agent."""
+    url: str
+    number: str = ""
+    repo: str = ""
+    branch: str = ""
+    base_branch: str = ""
+    head_sha: str = ""
+    state: str = "open"                       # open | merged | closed
+    review: str = ""                          # "" | approved | changes_requested | commented
+
+
+class CiCheck(Strict):
+    """C6: one CI result on the pull request's head commit."""
+    name: str
+    status: str                               # queued | in_progress | completed
+    conclusion: str = ""                      # success | failure | neutral | cancelled | timed_out | skipped
+    url: str = ""
+    summary: str = ""
+
+
 class AgentResult(Strict):
     """What every agent must return (MP §11). Claims here are *claims*; verification decides."""
     task_id: str
@@ -101,6 +122,13 @@ class AgentResult(Strict):
     cost_usd: float = 0.0
     failure_category: str = ""                # agent's hint when not SUCCESS: TRANSIENT | EXECUTION |
                                               # SPECIFICATION | PLANNING | BLOCKED (POA re-classifies)
+    # C6 additions (all optional, so older agents stay valid). request_id / task_key are C1: when given they must
+    # match the task the result is posted to.
+    request_id: str = ""
+    task_key: str = ""
+    branch: str = ""
+    pull_request: PullRequestRef | None = None
+    ci_checks: list[CiCheck] = []
 
 
 class CheckResult(Strict):

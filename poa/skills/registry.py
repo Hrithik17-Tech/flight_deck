@@ -345,8 +345,79 @@ def _kg(hub, inp: KgIn, caller: str) -> dict:
         raise HubError(str(e))
 
 
+class JiraSyncIn(In):
+    run_id: str
+    pull: bool = Field(False, description="also read the issues' statuses back from Jira")
+
+
+class ScmEventIn(In):
+    event: dict = Field(description="a poa.scm_event/v1 event, a GitHub webhook body (with github_event) or an AWS "
+                                    "EventBridge event")
+    github_event: str = Field("", description="the X-GitHub-Event header when `event` is a GitHub webhook body")
+
+
+def _jira_sync(hub, inp: JiraSyncIn, caller: str) -> dict:
+    j = hub.p.integrations.jira
+    if j is None:
+        raise HubError("Jira is not configured (POA_JIRA_URL + POA_JIRA_API_TOKEN, or POA_JIRA_AGENT_URL)")
+    return {**j.push(inp.run_id), **({"pulled": j.pull(inp.run_id)} if inp.pull else {})}
+
+
+def _scm_event(hub, inp: ScmEventIn, caller: str) -> dict:
+    from ..integrations.scm import parse
+    try:
+        events = parse(inp.event, {"x-github-event": inp.github_event} if inp.github_event else {})
+    except ValueError as e:
+        raise HubError(str(e))
+    return {"results": [hub.p.integrations.bridge.handle(ev) for ev in events]}
+
+
+class ProjectFindIn(In):
+    text: str = Field(description="the request, or words from it")
+
+
+def _flow_monitor(hub, inp: RunIn, caller: str) -> dict:
+    t = hub.p.flow.timeline(inp.run_id)
+    return {k: t[k] for k in ("request_id", "tdrf_id", "status", "pipeline_stage", "agent_status", "incidents", "locks")} | \
+        {"messages": len(t["messages"]), "undelivered": [m for m in t["messages"] if m["direction"] == "out" and m["status"] != "acked"]}
+
+
+def _resolver(hub, inp: RunIn, caller: str) -> dict:
+    return hub.p.flow.resolver.status_answer(inp.run_id)
+
+
+def _scope(hub, inp: RunIn, caller: str) -> dict:
+    s = hub.p.settings(inp.run_id)
+    return {"scope": s.get("scope"), "questions": [a for a in hub.p.flow.asks(inp.run_id) if a["kind"] in ("scope", "existing")]}
+
+
+def _project_find(hub, inp: ProjectFindIn, caller: str) -> dict:
+    from ..flow.config import match_projects
+    return {"candidates": match_projects(inp.text)}
+
+
 def register_all(hub) -> None:
     R = hub.register
+    R(SubAgent("flow-monitor", "Flow monitor", "delivery", "deterministic",
+               "Watches every hop of the team pipeline: stage order, timers, rework loops, deadlocks, undelivered "
+               "messages; raises incidents and logs everything", RunIn, _flow_monitor, 16))
+    R(SubAgent("resolver", "Resolver", "delivery", "deterministic",
+               "Acts on each incident (retry, pause, ask the owner, escalate) and answers \"where is my request?\"",
+               RunIn, _resolver, 16))
+    R(SubAgent("scope-confirmer", "Scope confirmer", "analysis", "deterministic",
+               "Turns a long list of items into a short choice for the requester; only chosen items become tasks",
+               RunIn, _scope, 16))
+    R(SubAgent("project-finder", "Project finder", "analysis", "deterministic",
+               "Which project and repositories a request is about, from the project register (the memory agent when "
+               "connected); asks the requester when unsure", ProjectFindIn, _project_find, 16))
+    R(SubAgent("jira-sync", "Jira sync", "delivery", "deterministic",
+               "Creates one Jira issue per task from its ticket spec, keeps status in step both ways, updates the issue "
+               "after a requirement change and closes it when the task is superseded or cancelled", JiraSyncIn,
+               _jira_sync, 2, "idempotent: label poa-<run>-<task> prevents duplicates; Done in Jira never verifies"))
+    R(SubAgent("pr-result-bridge", "Pull-request result bridge", "delivery", "deterministic",
+               "Turns pull-request, review and CI events into C6 agent results; a review asking for changes sends the "
+               "task back with the reviewer's feedback", ScmEventIn, _scm_event, 4,
+               "results go through POA's independent verification like any other"))
     R(SubAgent("format-router", "Format router", "intake", "deterministic",
                "Tells which parser sub-agent reads a file (content first, extension second)", FileIn, _route, 32))
     R(SubAgent("document-parser", "Document parser", "intake", "deterministic",

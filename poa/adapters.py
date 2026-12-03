@@ -72,7 +72,11 @@ class HttpAdapter:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         callback = agent.adapter.config.get("callback_base", "http://127.0.0.1:8765")
-        body = {"contract": contract.model_dump(mode="json"),
+        from .integrations.correlation import Correlation
+        key = contract.task_id.split(":")[-1]
+        corr = Correlation(contract.run_id, key).with_key("dispatch", contract.contract_id)
+        headers.update(corr.headers())
+        body = {"contract": contract.model_dump(mode="json"), "correlation": corr.as_dict(),
                 "result_callback": f"{callback}/api/runs/{contract.run_id}/tasks/{contract.task_id.split(':')[-1]}/result"}
         try:
             r = httpx.post(url, json=body, headers=headers, timeout=float(agent.adapter.config.get("timeout", "30")))

@@ -1,0 +1,147 @@
+"""HTTP surface of the team pipeline (registered from server.create_app).
+
+Agents (token scope `flow`, or the legacy shared token):
+  POST /api/flow/messages                     a poa.msg/v1 message (a copy of each hand-off, results, questions,
+                                              status, errors, acknowledgements). A token named after an agent may
+                                              only send as that agent.
+People (dashboard login) and agents:
+  GET  /api/flow/agents                       the team agents and whether each is connected
+  GET  /api/runs/{id}/flow                    timeline: stage, scope, project, memory answer, questions, every
+                                              message, incidents, code locks
+  GET  /api/runs/{id}/flow/status             "where is my request?" in one sentence (resolver)
+  GET  /api/runs/{id}/asks                    questions to the requester
+  POST /api/runs/{id}/asks/{ask}/answer       {"choices": [...], "text": "..."}
+  POST /api/runs/{id}/flow/command            {"to": "git", "action": "pause|resume|retry|cancel|status|change", ...}
+  GET  /api/flow/incidents?status=open        what the monitor raised and what the resolver did
+  POST /api/flow/incidents/{id}/resolve       {"note": "..."}: a person closes it (a paused task resumes)
+  POST /api/inbound/flow/tick                 send due messages, run the monitor (cron on serverless hosts)
+"""
+from __future__ import annotations
+
+import hmac
+import os
+
+from fastapi import Body, FastAPI, Header, HTTPException, Request
+
+from .flow.engine import FlowError
+
+
+def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool, session_user) -> None:
+    def who(request: Request) -> str:
+        a = getattr(request.state, "agent", None)
+        if a is not None:
+            return a.caller
+        return actor(request.headers.get("x-poa-actor"))
+
+    def wrap(fn):
+        try:
+            return fn()
+        except FlowError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/flow/messages")
+    def flow_message(request: Request, body: dict = Body(...)):
+        a = getattr(request.state, "agent", None)
+        if a is None and not getattr(request.state, "user", None) and (serverless or p.agent_auth.configured()):
+            raise HTTPException(401, "an agent token with scope flow is required")
+        via = a.name if a is not None and a.source != "legacy" and a.name in p.flow.agents else None
+        rid = str(body.get("request_id", ""))
+        try:
+            p.store.run(rid)
+        except Exception:
+            raise HTTPException(404, f"unknown request {rid}")
+        out = wrap(lambda: guard(lambda r: p.flow.receive(body, via=via), rid))
+        kick(rid)
+        return out
+
+    def team_runs():
+        for r in p.store.runs():
+            s = p.settings(r["id"])
+            if s.get("flow") == "team":
+                yield r, s
+
+    @app.get("/api/flow/asks")
+    def all_asks(status: str = "open"):
+        """Questions waiting for requesters, across every request (newest first)."""
+        out = []
+        for r, s in team_runs():
+            for a in p.flow.asks(r["id"]):
+                if status == "open" and a.get("answered") is not None:
+                    continue
+                out.append({**a, "run_id": r["id"], "title": r["title"], "requester": s.get("requester", ""),
+                            "channel": s.get("channel", ""), "project": r["project_id"], "run_status": r["status"]})
+        return sorted(out, key=lambda a: -a["created_at"])
+
+    @app.get("/api/flow/summary")
+    def summary():
+        counts: dict[str, int] = {}
+        stages: dict[str, int] = {}
+        for r, s in team_runs():
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+            if r["status"] == "HANDED_OFF":
+                stages[s.get("pipeline_stage") or "PLANNED"] = stages.get(s.get("pipeline_stage") or "PLANNED", 0) + 1
+        open_inc = p.store.incidents_list(status="open")
+        return {"team_runs": sum(counts.values()), "by_status": counts, "with_agents_by_stage": stages,
+                "open_questions": sum(1 for r, _ in team_runs() for a in p.flow.asks(r["id"]) if a.get("answered") is None),
+                "open_incidents": len(open_inc), "incidents_needing_a_person": sum(1 for i in open_inc if i["severity"] == "error"),
+                "agents": [{"id": a.id, "name": a.name, "owner": a.owner, "connected": a.connected} for a in p.flow.agents.values()],
+                "default_flow": os.environ.get("POA_FLOW", "internal"),
+                "runs": [{"id": r["id"], "title": r["title"], "status": r["status"], "project": r["project_id"],
+                          "stage": s.get("pipeline_stage"), "tdrf_id": s.get("tdrf_id", ""), "requester": s.get("requester", ""),
+                          "updated_at": r["updated_at"]} for r, s in team_runs()][:200]}
+
+    @app.get("/api/flow/agents")
+    def flow_agents():
+        return [{"id": a.id, "name": a.name, "owner": a.owner, "connected": a.connected, "stage_minutes": a.stage_minutes}
+                for a in p.flow.agents.values()]
+
+    @app.get("/api/runs/{rid}/flow")
+    def flow_timeline(rid: str):
+        p.store.run(rid)
+        return p.flow.timeline(rid)
+
+    @app.get("/api/runs/{rid}/flow/status")
+    def flow_status(rid: str):
+        p.store.run(rid)
+        return p.flow.resolver.status_answer(rid)
+
+    @app.get("/api/runs/{rid}/asks")
+    def asks(rid: str):
+        p.store.run(rid)
+        return p.flow.asks(rid)
+
+    @app.post("/api/runs/{rid}/asks/{ask_id}/answer")
+    def answer(rid: str, ask_id: str, request: Request, body: dict = Body(default={})):
+        choices = body.get("choices") or []
+        if not isinstance(choices, list):
+            raise HTTPException(422, "choices must be a list of option ids")
+        out = wrap(lambda: guard(lambda r: p.flow.answer(r, ask_id, [str(c) for c in choices], str(body.get("text", "")), who(request)), rid))
+        kick(rid)
+        return {"ok": True, "status": p.store.run(rid)["status"], "ask": out["id"]}
+
+    @app.post("/api/runs/{rid}/flow/command")
+    def command(rid: str, request: Request, body: dict = Body(...)):
+        p.store.run(rid)
+        mid = wrap(lambda: p.flow.command(rid, str(body.get("to", "")), str(body.get("action", "")), str(body.get("task_key", "")),
+                                          str(body.get("reason", "")), who(request)))
+        return {"ok": True, "message_id": mid}
+
+    @app.get("/api/flow/incidents")
+    def incidents(status: str = "", run_id: str = ""):
+        return p.store.incidents_list(run_id or None, status or None)
+
+    @app.post("/api/flow/incidents/{iid}/resolve")
+    def resolve(iid: str, request: Request, body: dict = Body(default={})):
+        try:
+            return p.flow.resolver.resolve(iid, who(request), str(body.get("note", "")))
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+
+    @app.api_route("/api/inbound/flow/tick", methods=["GET", "POST"])
+    def tick(request: Request, authorization: str | None = Header(None)):
+        cron = os.environ.get("CRON_SECRET", "")
+        ok = (cron and hmac.compare_digest(authorization or "", f"Bearer {cron}")) or (users and session_user(request)) \
+            or (not users and not serverless)
+        if not ok:
+            raise HTTPException(401, "login or CRON_SECRET required")
+        return p.flow.tick()

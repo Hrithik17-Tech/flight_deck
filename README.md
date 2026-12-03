@@ -314,6 +314,67 @@ Agents can also call the fence check and the knowledge-graph lookup directly.
 
 Contracts, mappings and open items: [docs/architecture/02-pipeline-integration.md](docs/architecture/02-pipeline-integration.md).
 
+## The team pipeline (POA_FLOW=team)
+
+The agreed flow with the team's agents. Turn it on for every run with `POA_FLOW=team`, or per request with
+`"flow": "team"` on `POST /api/intake`.
+
+1. **Intake:** Mochi, e-mail or the POA screens. Duplicates are merged.
+2. **Understand:** POA reads and analyses the request, then asks the requester:
+   - which of the found items to build (the rest are parked);
+   - which project it is about, when the request does not say and the match is not clear.
+3. **Memory:** POA asks the memory agent what already exists.
+   - A feature that exists already goes back to the requester: change it, or keep it as it is.
+   - POA then analyses impact and gaps, sets priorities, and locks the code areas so two requests never change the
+     same code at once.
+4. **TDRF:** POA hands the plan to the TDRF agent, with the requester and the product owner as fallback assignee.
+5. **The other agents** (architecture, Jira, Git, coding, testing, handoff) report each stage to POA. When the handoff
+   agent reports `DELIVERED`, the request is complete.
+
+Configuration:
+- `config/team_agents.toml`: URLs, token variable names and stage time limits. See the `.example` file. An agent with
+  no URL is "not connected" and its messages wait in the outbox.
+- `config/project_register.toml`: projects, repositories, product owner, manager and Jira key. See the `.example` file.
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /api/flow/messages` | agents (token scope `flow`) | any `poa.msg/v1` message: hand-off copies, results, status, questions, errors, acks |
+| `GET /api/runs/{id}/asks`, `POST …/asks/{ask}/answer` | requester, dashboard | POA's questions; e-mail replies such as "1, 3", "all" or "none" also work |
+| `GET /api/runs/{id}/flow`, `…/flow/status` | anyone logged in, agents | timeline (messages, incidents, locks); "where is my request?" in one sentence |
+| `POST /api/runs/{id}/flow/command` | people | `status`, `pause`, `resume`, `retry`, `cancel` or `change` to any agent |
+| `GET /api/flow/incidents`, `POST …/{id}/resolve` | people | what the flow monitor raised and what the resolver did; resolving resumes a paused task |
+| `POST /api/inbound/flow/tick` | cron (`CRON_SECRET`) | send due messages and run the monitor (serverless hosts) |
+
+The **flow monitor** watches several things:
+- stage order and the agent reporting each stage;
+- silent agents, against each agent's stage time;
+- unanswered requester questions: a reminder after `POA_REMIND_HOURS`, then escalation after `POA_ESCALATE_HOURS`;
+- rework loops above `POA_MAX_REWORK`;
+- agents waiting on each other;
+- undelivered messages.
+
+The **resolver** acts on each incident:
+- retries, and asks the memory agent again;
+- continues on POA's own code scan when the memory agent is down, with plan approval by a person;
+- pauses a task on an access error until a person resolves it;
+- tells owners and escalates.
+
+## Connections to the other agents (Track A)
+
+| What | How to switch it on |
+|---|---|
+| **Request ID (C1)** on every response, webhook, agent dispatch and log line: `X-POA-Request-Id`, `X-POA-Task-Key`, `X-POA-Ticket-Key`, `Idempotency-Key` | always on |
+| **A token per agent** with scopes (`hub`, `handoff:read`, `result:write`, `scm:events`, `jira:events`, `gates`) | `poa agent-token issue build-agent --scopes result:write,handoff:read`, or `POST /api/agent-tokens`. Retire the shared token with `POA_AGENT_TOKEN_RETIRED=1` once every agent has its own. |
+| **Jira sync**: one issue per task, status both ways, update or close after a requirement change | `POA_JIRA_URL` + `POA_JIRA_EMAIL` + `POA_JIRA_API_TOKEN` (Jira REST), or `POA_JIRA_AGENT_URL` (+ `POA_JIRA_AGENT_TOKEN`) for the Jira Agent. Jira webhook → `POST /api/integrations/jira/webhook`. |
+| **Pull-request result bridge**: PR + CI → C6 result; "changes requested" → retry with the review as feedback | point GitHub webhooks or AWS EventBridge (CodeCommit PR, CodeBuild) at `POST /api/integrations/scm/events`. Optional `POA_SCM_REQUIRED_CHECKS`, `POA_GITHUB_TOKEN` (diffs of private repos). |
+| **CodeCommit reader**: read-only snapshot for gap analysis; the Context Agent's `repo-context.md` is read as context | `project_repo: "codecommit://<repo>[@<branch>]"` (or `--project-repo`), `pip install boto3`, AWS read-only role, `POA_CODECOMMIT_REGION`. |
+| **Flight Control gates (C7)**: gate events out, human decisions in, Step Functions task tokens | `POA_FLIGHT_CONTROL_URL` (+ `POA_FLIGHT_CONTROL_TOKEN`); decisions → `POST /api/integrations/flight-control/gates`. |
+
+All outbound syncs are reconciliations: they run after every orchestration step, send only what changed and retry
+on the next step after a failure. `GET /api/runs/{id}/integrations` shows each task's Jira issue, pull request and
+CI checks, and which gate events were delivered. Done in Jira or a merged pull request never verifies a task; POA's
+own verification decides.
+
 ## Hosted version (Vercel)
 
 The dashboard and API run on Vercel as one Python function (`index.py`, `vercel.json`) with Neon Postgres for state:

@@ -78,6 +78,13 @@ def deterministic_checks(v: VerifyInput) -> tuple[list[CheckResult], dict[str, s
                               detail="agent reports no unmet criterion" if not unmet else f"agent reports NOT_MET: {unmet}"))
     checks.append(CheckResult(level=1, name="agent_status", passed=v.result.status.value == "SUCCESS",
                               detail=f"agent status {v.result.status.value}"))
+    if v.result.ci_checks:                     # C6: CI on the pull request's head commit (reported by CI, not the agent)
+        red = [c.name for c in v.result.ci_checks if c.status == "completed"
+               and c.conclusion not in ("success", "neutral", "skipped")]
+        pending = [c.name for c in v.result.ci_checks if c.status != "completed"]
+        checks.append(CheckResult(level=1, name="ci_checks", passed=not red and not pending,
+                                  detail=f"{len(v.result.ci_checks)} CI checks green" if not red and not pending
+                                  else f"CI failing: {red}; still running: {pending}"))
     facts = {"tests": "not_run", "diff": "non_empty" if actual else "empty",
              "test_files": "yes" if any("test" in p.lower() for p in actual) else "no",
              "docs": "yes" if any(p.lower().endswith((".md", ".txt", ".rst", ".adoc")) for p in actual) else "no"}

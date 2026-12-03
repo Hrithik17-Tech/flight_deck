@@ -26,7 +26,7 @@ NEED = re.compile(r"\b(must|shall|should|need(?:s|ed)? to|required|requirement|p
                   r"we want|would like|feature|request)\b", re.IGNORECASE)
 CHANGE_WORDS = re.compile(r"\b(change|instead|no longer|drop|remove|add|also|update|replace|modify|new requirement)\b",
                           re.IGNORECASE)
-WAITING_ANSWERS = {"AWAITING_CLARIFICATION"}
+WAITING_ANSWERS = {"AWAITING_CLARIFICATION", "AWAITING_REQUESTER"}
 CHANGEABLE = {"CONTRACTS_ISSUED", "EXECUTING", "NEEDS_ATTENTION", "COMPLETED", "COMPLETED_WITH_ISSUES"}
 REANALYSABLE = {"REQUIREMENTS_ACCEPTED", "GAP_ANALYSED", "AWAITING_PLAN_APPROVAL", "PLAN_INVALID"}
 MAX_ATTACHMENTS = 20

@@ -1,0 +1,31 @@
+{
+  "outbound_poa_to_flight_control": {
+    "schema": "poa.gate_event/v1",
+    "event_id": "5b0e8f1c2d3a4b5c6d7e8f9a0b1c2d3e",
+    "gate_id": "POA-B",
+    "gate_name": "Plan approved (Gate B)",
+    "request_id": "RUN-AB12CD",
+    "status": "WAITING",
+    "decided_by": "",
+    "decided_at": "",
+    "reason": "",
+    "at": "2026-12-01T10:00:00+00:00",
+    "links": {"envelope": "/api/runs/RUN-AB12CD/handoff", "run": "/#/runs/RUN-AB12CD"},
+    "correlation": {"request_id": "RUN-AB12CD", "task_key": "", "ticket_key": "", "idempotency_key": "", "contract": "poa.c1/v1"}
+  },
+  "inbound_wait": {
+    "gate_id": "POA-B",
+    "request_id": "RUN-AB12CD",
+    "decision": "WAIT",
+    "task_token": "AAAAKgAAAAIAAAAAAAAAA...step-functions-task-token"
+  },
+  "inbound_decision": {
+    "event_id": "fc-000123",
+    "gate_id": "POA-B",
+    "request_id": "RUN-AB12CD",
+    "decision": "APPROVED",
+    "decided_by": "priya@company.com",
+    "decided_at": "2026-12-01T10:05:00+00:00",
+    "reason": "Plan matches the agreed scope"
+  }
+}

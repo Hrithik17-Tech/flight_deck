@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,6 +72,33 @@ class Pipeline(ExecutionMixin):
             h = self.__dict__.setdefault("_hub", Hub(self))      # setdefault: one hub even if two threads race here
         return h
 
+    @property
+    def flow(self):
+        """The team pipeline (poa.flow): requester questions, memory agent, hand-off, monitor, resolver."""
+        f = self.__dict__.get("_flow")
+        if f is None:
+            from .flow.engine import FlowEngine
+            f = self.__dict__.setdefault("_flow", FlowEngine(self))
+        return f
+
+    @property
+    def agent_auth(self):
+        """Per-agent scoped tokens (poa.integrations.agent_auth)."""
+        a = self.__dict__.get("_agent_auth")
+        if a is None:
+            from .integrations.agent_auth import AgentAuth
+            a = self.__dict__.setdefault("_agent_auth", AgentAuth(self.store))
+        return a
+
+    @property
+    def integrations(self):
+        """Jira, pull-request bridge and Flight Control (poa.integrations.sync)."""
+        i = self.__dict__.get("_integrations")
+        if i is None:
+            from .integrations.sync import Integrations
+            i = self.__dict__.setdefault("_integrations", Integrations(self))
+        return i
+
     def _parse_files(self, files: list[Path], first_no: int, caller: str) -> list[SourceDocument]:
         """Parse uploads in parallel through the document-parser sub-agent (bounded by its slots); order is kept."""
         raw = self.home / "raw"
@@ -93,7 +121,7 @@ class Pipeline(ExecutionMixin):
     def start(self, title: str, files: list[Path], texts: list[str], project_root: Path | None,
               project_id: str = "", approval_mode: str | None = None, test_command: str | None = None,
               channel: str = "cli", requester: str = "", text_kind: SourceKind = SourceKind.TEXT,
-              db_url_env: str = "", project_archive=None) -> str:
+              db_url_env: str = "", project_archive=None, flow: str | None = None) -> str:
         """`project_archive` (poa.intel.archive.ProjectArchive): the existing project as a .zip or GitHub download,
         used instead of `project_root` where POA cannot read the user's disk."""
         if not files and not texts:
@@ -121,6 +149,7 @@ class Pipeline(ExecutionMixin):
         root = str(project_root.resolve()) if project_root else ""
         self.store.put(rid, "run_settings", {
             "channel": channel, "requester": requester, "db_url_env": db_url_env,   # env var NAME only, never the URL
+            "flow": flow or os.environ.get("POA_FLOW", "internal"),           # "team": the team pipeline (poa.flow)
             **({"project_archive": project_archive.describe()} if project_archive is not None else {}),
             "test_command": detect_test_command(root) if test_command is None else test_command,
             "max_parallel": self.policy.max_parallel, "max_run_cost_usd": self.policy.max_run_cost_usd})
@@ -198,8 +227,13 @@ class Pipeline(ExecutionMixin):
         max_steps=1 so one request never runs more than one stage (each stage fits in one function invocation)."""
         for _ in range(max_steps):                              # bounded: never loop forever
             status = self.store.run(rid)["status"]
-            step = {"INTAKE_DONE": self._analyse, "REQUIREMENTS_ACCEPTED": self._gap,
-                    "GAP_ANALYSED": self._plan, "PLAN_APPROVED": self._issue_contracts}.get(status)
+            team = self.flow.enabled(rid)
+            step = {"INTAKE_DONE": self._analyse,
+                    "REQUIREMENTS_ACCEPTED": self.flow.scope if team else self._gap,
+                    "SCOPE_CONFIRMED": self.flow.project, "PROJECT_CONFIRMED": self.flow.memory,
+                    "MEMORY_CHECKED": self._gap,
+                    "GAP_ANALYSED": self._plan,
+                    "PLAN_APPROVED": self.flow.handoff if team else self._issue_contracts}.get(status)
             if step is None:
                 return status
             try:
@@ -545,7 +579,8 @@ class Pipeline(ExecutionMixin):
         profile, index = scan_project(root)
         arch = self.settings(rid).get("project_archive")
         if arch and index is not None:          # name the exact snapshot that was scanned
-            profile = profile.model_copy(update={"revision": f"github:{arch['commit']}" if arch.get("commit")
+            scheme = (arch.get("source") or "github:").split(":", 1)[0]
+            profile = profile.model_copy(update={"revision": f"{scheme}:{arch['commit']}" if arch.get("commit")
                                                  else f"zip:{arch['sha256'][:12]}"})
         db_env = self.settings(rid).get("db_url_env", "")
         if db_env and index is not None:
@@ -578,8 +613,18 @@ class Pipeline(ExecutionMixin):
                 by_req[r.key].append(seen[key].model_copy(update={"matched_terms": matched}))  # per-requirement terms
                 if score >= STRONG_MATCH:
                     strong.setdefault(r.key, []).append(seen[key].id)
+        from .intel.codecommit import repo_context
+        ctx_path, ctx_text = repo_context(root)
+        mem = self.flow.memory_context(rid)
+        if mem:
+            ctx_path = "memory agent" + (f" + {ctx_path}" if ctx_path else "")
+            ctx_text = mem + ("\n\n" + ctx_text if ctx_text else "")
+        if ctx_text:
+            self.store.log_event(rid, "gap", "orchestrator", f"Context Agent summary {ctx_path} read as project context "
+                                 f"({len(ctx_text)} characters, snapshot {profile.revision or 'local'})")
         analysis = self.llm.call(run_id=rid, role="analyst", purpose="gap & impact analysis",
-                                 system=prompts.GAP_SYSTEM, user=prompts.gap_user(reqs, profile, by_req),
+                                 system=prompts.GAP_SYSTEM,
+                                 user=prompts.gap_user(reqs, profile, by_req, repo_context=ctx_text, context_path=ctx_path),
                                  output=GapAnalysis)
         analysis, issues = validate_gap(analysis, [r.key for r in reqs.analysis.requirements], evidence, index,
                                         strong, new_project=index is None)
@@ -693,6 +738,8 @@ class Pipeline(ExecutionMixin):
 
     def _gate_b(self, rid: str, draft: PlanDraft, assignments) -> list[str]:
         reasons: list[str] = []
+        if self.settings(rid).get("memory_degraded"):
+            reasons.append("the memory agent did not answer: the gap analysis rests on POA's own scan, so a person approves")
         for t in draft.tasks:
             lvl, why = task_risk(t, self.policy)
             mode = self.task_mode(rid, t)
