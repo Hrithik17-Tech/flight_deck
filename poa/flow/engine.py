@@ -43,6 +43,7 @@ class FlowEngine:
         self.clock = clock or time.time
         self._agents = None
         self._lock = threading.Lock()
+        self.arch_http = None                    # httpx.Client for the Architecture Agent (tests inject a mock)
         from .monitor import Monitor
         from .resolver import Resolver
         self.monitor, self.resolver = Monitor(self), Resolver(self)
@@ -400,6 +401,113 @@ class FlowEngine:
         self.store.set_run_status(rid, "HANDED_OFF", reason=f"plan v{plan.version} handed to the TDRF agent: {len(tasks)} task(s)")
         self._queue(msg)
         self.dispatch(rid)
+        if not self.agents["tdrf"].connected:
+            self.start_architecture(rid, why="the TDRF agent is not connected yet, so POA starts the architecture run itself")
+
+    # ------------------------------------------------------------------ the Architecture Agent (its own REST API)
+    def arch_driven_by_poa(self) -> bool:
+        a = self.agents["architecture"]
+        return a.connected and a.protocol == "architecture-api" and a.driver == "poa"
+
+    def start_architecture(self, rid: str, retry: bool = False, why: str = "") -> bool:
+        """Send the request to the Architecture Agent (POST /api/tdrf/request). The same request_id on every attempt,
+        so a retry never makes a second run."""
+        if not self.arch_driven_by_poa() or self.store.run(rid)["status"] != "HANDED_OFF":
+            return False
+        s = self._settings(rid)
+        arch = s.get("arch") or {}
+        if (arch.get("session_id") or arch.get("requested")) and not retry:
+            return False
+        from .architecture import build_request
+        body = build_request(self, rid)
+        attempt = arch.get("attempts", 0) + 1
+        self._settings(rid, arch={**arch, "request_id": body["request_id"], "requested": True, "attempts": attempt,
+                                   "started_at": self.clock(), "done": False})
+        msg = self.build(rid, "architecture", "handoff", "ARCH_REQUEST", {"request": body}, key_parts=("arch-request", attempt))
+        self._queue(msg)
+        self.event(rid, f"architecture run requested (attempt {attempt})" + (f": {why}" if why else ""), "poa")
+        self.dispatch(rid)
+        return True
+
+    def poll_architecture(self) -> int:
+        a = self.agents["architecture"]
+        if not (a.connected and a.protocol == "architecture-api"):
+            return 0
+        from .architecture import POLL_SECONDS, ArchitectureAPI
+        api, n = ArchitectureAPI(a, self.arch_http), 0
+        for r in self.store.runs():
+            if r["status"] != "HANDED_OFF":
+                continue
+            s = self.p.settings(r["id"])
+            arch = s.get("arch") or {}
+            if s.get("flow") != "team" or not arch.get("session_id") or arch.get("done"):
+                continue
+            if self.clock() - arch.get("polled_at", 0) < POLL_SECONDS:
+                continue
+            self._settings(r["id"], arch={**arch, "polled_at": self.clock()})
+            for m in api.poll(r["id"], arch, self):
+                self.receive(m, via="architecture")
+                n += 1
+        return n
+
+    def on_arch_drafted(self, rid: str, payload: dict) -> None:
+        s = self._settings(rid)
+        arch = s.get("arch") or {}
+        self._settings(rid, arch={**arch, "document_stored": True, "drafted": payload})
+        if arch.get("approved"):
+            return
+        gate = (payload.get("gate") or {}).get("state", "")
+        if gate and gate not in ("pending_approval", "pending", "rejected"):
+            return                                               # approved on the Architecture Agent's side
+        proj = s.get("project_confirmed") or {}
+        who = proj.get("manager") or "the manager"
+        std = payload.get("standards") or {}
+        detail = (f"{std.get('met')}/{std.get('total')} standards met, {std.get('exception') or 0} exceptions"
+                  if std.get("total") else "")
+        self.ask(rid, "arch_approval", f"The architecture for {self.store.run(rid)['title']} is ready. Approve it so the "
+                                       "Jira agent can create the tasks?",
+                 [{"id": "approve", "label": "Approve the architecture", "detail": detail},
+                  {"id": "changes", "label": "Ask for changes", "detail": "say what should change"}],
+                 "", allow_text=True, blocking=False,
+                 meta={"for": who, "session_id": payload.get("session_id", ""), "document": payload.get("document", ""),
+                       "ui": payload.get("ui", "")})
+        self.alert(rid, f"architecture ready for approval: {payload.get('document') or 'see POA'}", who)
+
+    def _apply_arch_approval(self, rid, a, choices, text, actor) -> None:
+        if "approve" in choices and "changes" not in choices:
+            self._record_stage(rid, "ARCH_APPROVED", {"approved_by": actor})
+            self.forward_architecture(rid)
+            return
+        agent = self.agents["architecture"]
+        self.monitor.raise_(rid, "ARCH_CHANGES", "error", f"{actor} asked for changes to the architecture: {text or '(no detail)'}",
+                            agent="architecture", dedupe=f"{rid}:archchanges:{a['id']}", data={"ask": a["id"], "ui": a["meta"].get("ui", "")})
+        self.alert(rid, f"changes asked for the architecture: {text}. Developer: continue in the Architecture Agent "
+                        f"{a['meta'].get('ui', '')}", f"{agent.name} owner {agent.owner}".strip())
+
+    def _record_stage(self, rid: str, stage: str, payload: dict) -> None:
+        m = Msg(message_id=new_id(), request_id=rid, sender="poa", receiver="poa", type="result", stage=stage, payload=payload)
+        self.monitor.stage_event(rid, m)
+
+    def forward_architecture(self, rid: str) -> None:
+        """The approved architecture goes to the Jira agent (queued until it is connected)."""
+        s = self._settings(rid)
+        arch = s.get("arch") or {}
+        if arch.get("forwarded"):
+            return
+        doc = self.p._latest_dict(rid, "architecture_doc") or {}
+        reqs = self.store.get(rid, "requirements", RequirementSet)
+        self.send(rid, "jira", "handoff", "ARCH_APPROVED",
+                  {"tdrf_id": s.get("tdrf_id", ""), "project": s.get("project_confirmed") or {}, "requester": s.get("requester", ""),
+                   "architecture": doc.get("document") or {}, "architecture_session": arch.get("session_id", ""),
+                   "requirements": [{"key": r.key, "title": r.title, "priority": r.priority.value} for r in reqs.analysis.requirements]},
+                  key_parts=("arch-to-jira", arch.get("session_id", "")))
+        self._settings(rid, arch={**arch, "approved": True, "forwarded": True, "done": True})
+        for x in self.asks(rid):
+            if x["kind"] == "arch_approval" and x.get("answered") is None:
+                x["answered"] = {"by": "architecture gate", "choices": ["approve"], "text": "", "at": now()}
+                self.store.put(rid, f"ask:{x['id']}", x)
+        self.event(rid, "approved architecture sent to the Jira agent", "poa")
+        self.dispatch(rid)
 
     # ------------------------------------------------------------------ messages out
     def build(self, rid: str, to: str, type_: str, stage: str, payload: dict, task_key: str = "", reply_to: str = "",
@@ -448,7 +556,7 @@ class FlowEngine:
                                     f"{m['receiver']} is not connected yet; its message is queued",
                                     agent=m["receiver"], dedupe=f"{m['run_id']}:notconn:{m['receiver']}")
                 continue
-            d = self.transport(agent, m["payload"])
+            d = self._send_to(agent, m["payload"])
             n = m["attempts"] + 1
             if d.ok:
                 sent += 1
@@ -467,6 +575,12 @@ class FlowEngine:
                                     agent=m["receiver"], task_key=m["task_key"], dedupe=f"{m['run_id']}:{kind}:{m['id']}",
                                     data={"message_id": m["id"], "status": d.status})
         return sent
+
+    def _send_to(self, agent, wire: dict) -> Delivery:
+        if agent.protocol == "architecture-api":
+            from .architecture import ArchitectureAPI
+            return ArchitectureAPI(agent, self.arch_http).send(wire)
+        return self.transport(agent, wire)
 
     def command(self, rid: str, to: str, action: str, task_key: str = "", reason: str = "", actor: str = "poa") -> str:
         if action not in COMMANDS:
@@ -524,6 +638,13 @@ class FlowEngine:
             st = self._settings(rid).get("agent_status") or {}
             st[msg.sender] = {**msg.payload, "at": self.clock(), "task_key": msg.task_key}
             self._settings(rid, agent_status=st)
+            if msg.sender == "architecture" and msg.payload.get("session_id"):
+                arch = self._settings(rid).get("arch") or {}
+                keep = {k: msg.payload[k] for k in ("session_id", "links", "request_id") if msg.payload.get(k)}
+                self._settings(rid, arch={**arch, **keep, "status": msg.payload.get("state", "")})
+                ui = (msg.payload.get("links") or {}).get("ui")
+                if ui:
+                    self.alert(rid, f"the Architecture Agent has questions for the developer: {ui}", "the developer")
             return
         if t == "command":
             raise FlowError("agents do not send commands to POA; send a question instead")
@@ -547,6 +668,10 @@ class FlowEngine:
             if msg.payload.get("tdrf_id"):
                 self._settings(rid, tdrf_id=str(msg.payload["tdrf_id"]))
             self.monitor.stage_event(rid, msg)
+            if msg.sender == "architecture" and msg.stage == "ARCH_DRAFTED":
+                self.on_arch_drafted(rid, msg.payload)
+            elif msg.sender == "architecture" and msg.stage == "ARCH_APPROVED":
+                self.forward_architecture(rid)
 
     def _apply_agent_question(self, rid, a, choices, text, actor) -> None:
         meta = a["meta"]
@@ -559,6 +684,11 @@ class FlowEngine:
     def tick(self) -> dict:
         """Send what is due, run the monitor, let the resolver act. Idempotent; call it as often as you like."""
         sent = self.dispatch()
+        try:
+            self.poll_architecture()
+        except Exception as e:  # noqa: BLE001 - one agent's outage never stops the monitor
+            import logging
+            logging.getLogger("poa.flow").warning("architecture poll failed: %s", e)
         raised = self.monitor.check_all()
         handled = self.resolver.handle_open()
         if self._broadcast_cancellations():

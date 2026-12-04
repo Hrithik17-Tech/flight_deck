@@ -5,11 +5,13 @@
 (function () {
   const AGENT = { memory: "Memory agent", tdrf: "TDRF agent", architecture: "Architecture agent", jira: "Jira agent",
     git: "Git agent", coding: "Coding agent", testing: "Testing agent", handoff: "Handoff agent", poa: "POA" };
-  const KIND = { scope: "What to build", project: "Which project", existing: "Already exists", agent_question: "An agent asks" };
+  const KIND = { scope: "What to build", project: "Which project", existing: "Already exists", agent_question: "An agent asks",
+    arch_approval: "Approve the architecture" };
   const INCIDENT = { TIMEOUT: "No answer in time", DELIVERY_FAILED: "Could not reach an agent", NOT_CONNECTED: "Agent not connected yet",
     AGENT_REJECTED: "Agent refused a message", AGENT_ERROR: "Agent reported an error", STALLED: "Nothing happening",
     LOOP: "Too many rework loops", HUMAN_WAIT: "Waiting on a person", ASSIGNMENT: "Nobody to assign it to",
     DEADLOCK: "Agents waiting on each other", OUT_OF_ORDER: "Message out of order", SKIPPED: "Stage not reported",
+    ARCH_CHANGES: "Changes asked for the architecture",
     WRONG_SENDER: "Unexpected sender" };
   Object.assign(STATUS, {
     AWAITING_REQUESTER: ["warning", "◷", "Waiting for the requester"], AWAITING_MEMORY: ["info", "◷", "Memory agent checking"],
@@ -20,6 +22,7 @@
     "sev-error": ["critical", "!", "Needs a person"], "sev-warning": ["warning", "!", "Warning"], "sev-info": ["", "i", "Note"],
   });
   ATTENTION.add("AWAITING_REQUESTER");
+  const web = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : "");
   const ago = (sec) => { const s = Math.max(0, Date.now() / 1000 - sec); return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago`
     : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
   const setRoute = (re, fn, navKey) => { const i = routes.findIndex(([r]) => String(r) === String(re));
@@ -56,6 +59,7 @@
     return `<form class="ask-form" data-ask="${esc(a.id)}" data-rid="${esc(a.run_id)}">
       <div class="ask-head"><span class="tag">${esc(KIND[a.kind] || a.kind)}</span><span class="muted small">${esc(a.id)} · asked ${ago(a.created_at)}${a.reminders ? ` · reminded ${a.reminders}×` : ""}</span></div>
       <p class="ask-q">${esc(a.question)}</p>${help ? `<p class="muted small">${esc(help)}</p>` : ""}
+      ${a.kind === "arch_approval" ? `<p class="small">${web(a.meta?.document) ? `<a href="${esc(web(a.meta.document))}" target="_blank" rel="noopener">Read the architecture</a>` : ""}${web(a.meta?.ui) ? ` · <a href="${esc(web(a.meta.ui))}" target="_blank" rel="noopener">open it in the Architecture Agent</a>` : ""}</p>` : ""}
       ${opts.length ? `<div class="ask-opts">${opts.map(input).join("")}</div>` : ""}
       ${multi && opts.length > 2 ? `<div class="actions"><button type="button" class="small ghost" data-all>Select all</button><button type="button" class="small ghost" data-none>Clear</button></div>` : ""}
       ${a.allow_text ? `<label class="field"><span>${opts.length ? "Or write your answer" : "Your answer"}</span><textarea class="short" name="text" id="t-${esc(a.run_id)}-${esc(a.id)}"></textarea></label>` : ""}
@@ -99,7 +103,7 @@
       ${list.length ? `<div class="stack">${list.map((a) => `<section class="card q-card ${a.answered ? "done" : ""}">
         <div class="q-meta"><a href="#/runs/${esc(a.run_id)}"><strong>${esc(a.title)}</strong></a>
           <span class="muted small mono">${esc(a.run_id)}</span>${a.project && a.project !== "new-project" ? `<span class="tag">${esc(a.project)}</span>` : ""}
-          <span class="muted small">for ${esc(a.requester || "the requester")}${a.channel ? ` · via ${esc(a.channel)}` : ""}</span>${a.blocking ? "" : `<span class="tag">does not stop the request</span>`}</div>
+          <span class="muted small">for ${esc(a.meta?.for || a.requester || "the requester")}${a.channel && !a.meta?.for ? ` · via ${esc(a.channel)}` : ""}</span>${a.blocking ? "" : `<span class="tag">does not stop the request</span>`}</div>
         ${a.answered ? `<div class="ask-head"><span class="tag">${esc(KIND[a.kind] || a.kind)}</span>${badge("resolved", "Answered")}</div><p class="ask-q">${esc(a.question)}</p>
           <p class="small"><strong>${esc(a.answered.by)}</strong>: ${esc(a.answered.choices.map((c) => (a.options.find((o) => o.id === c) || {}).label || c).join(", ") || a.answered.text || "nothing selected")} <span class="muted">· ${fmtTime(a.answered.at)}</span></p>`
           : askForm(a)}</section>`).join("")}</div>`
@@ -230,7 +234,7 @@
           ${t.locks.length ? `<dt>Code locked</dt><dd>${t.locks.map((l) => `<span class="tag mono">${esc(l)}</span>`).join("")}</dd>` : ""}</dl>
           ${mem?.features?.length ? `<details class="plain" data-key="tf-mem"><summary>What the memory agent found (${mem.features.length})</summary><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Where</th></tr></thead><tbody>
             ${mem.features.map((f) => `<tr><td class="mono small">${esc(f.key || f.feature)}</td><td>${badge(f.status === "exists" ? "ok" : f.status === "partial" ? "PARTIAL" : "pending", String(f.status))}</td><td class="mono small">${esc((f.where || []).join(", "))}</td></tr>`).join("")}</tbody></table></div></details>` : ""}</div>
-        <div><h3>Agents</h3>${agents.length ? `<ul class="tight small">${agents.map(([a, st]) => `<li><strong>${esc(AGENT[a] || a)}</strong>: ${esc(st.message || st.state || JSON.stringify(st).slice(0, 120))}${st.waiting_on ? ` · waiting on ${esc(typeof st.waiting_on === "string" ? st.waiting_on : st.waiting_on.agent)}` : ""}</li>`).join("")}</ul>` : `<p class="muted small">No status messages from agents yet.</p>`}
+        <div><h3>Agents</h3>${agents.length ? `<ul class="tight small">${agents.map(([a, st]) => { const ui = web(st.ui || st.links?.ui); return `<li><strong>${esc(AGENT[a] || a)}</strong>: ${esc(st.message || st.state || JSON.stringify(st).slice(0, 120))}${st.waiting_on ? ` · waiting on ${esc(typeof st.waiting_on === "string" ? st.waiting_on : st.waiting_on.agent)}` : ""}${ui ? ` · <a href="${esc(ui)}" target="_blank" rel="noopener">open</a>` : ""}</li>`; }).join("")}</ul>` : `<p class="muted small">No status messages from agents yet.</p>`}
           <form class="tf-cmd" id="tf-cmd"><label class="field"><span>Send a command</span><div class="row"><select name="to" id="tf-to">${Object.entries(AGENT).filter(([k]) => k !== "poa").map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
             <select name="action" id="tf-action"><option value="status">Ask for status</option><option value="pause">Pause</option><option value="resume">Resume</option><option value="retry">Retry</option><option value="cancel">Cancel</option></select>
             <input name="task_key" id="tf-task" placeholder="task (optional)" size="10"><button type="submit">Send</button></div></label></form></div></div>

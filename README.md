@@ -359,6 +359,30 @@ The **resolver** acts on each incident:
 - pauses a task on an access error until a person resolves it;
 - tells owners and escalates.
 
+### The Architecture Agent (Raj Shrivastav)
+
+The Architecture Agent has its own REST API (`https://architecture-agent.vercel.app`), so POA uses an adapter
+(`poa/flow/architecture.py`; config: `protocol = "architecture-api"`, key in `ARCH_AGENT_API_KEY`):
+
+1. **Start:** once the TDRF agent reports the TDRF record, POA calls `POST /api/tdrf/request`. While the TDRF agent is
+   not connected, POA does this right after the hand-off. The request carries:
+   - `request_id`: the TDRF number, or POA's request ID if there is none yet;
+   - `task_key`: POA's request ID;
+   - what to build;
+   - the existing repositories and tech stack;
+   - constraints and assumptions;
+   - POA's architecture brief and the memory agent's findings as context.
+
+   The same `request_id` is used on every attempt, so a retry never makes a second run.
+2. **Interview:** the developer answers the agent's questions in its own UI. The link is shown on the request in POA,
+   and POA polls the run every 45 seconds.
+3. **Document ready:** POA stores `document.json` and asks the project's manager to approve it, on the Questions page
+   or the request page.
+   - If the agent's own gate already says approved, POA skips the question.
+   - "Ask for changes" raises an incident and tells the architecture owner and the developer.
+4. **Approved:** POA sends the architecture to the Jira agent.
+5. **A failed run** is sent once more with the same `request_id`; a second failure goes to a person.
+
 ## Connections to the other agents (Track A)
 
 | What | How to switch it on |

@@ -85,6 +85,14 @@ class Resolver:
         elif kind == "AGENT_REJECTED":
             self.e.alert(rid, f"{agent} refused POA's message: {inc['detail']}", self._owner(agent))
             action = "owner told; a person must check the message contract"
+        elif kind == "AGENT_ERROR" and agent == "architecture" and inc["data"].get("code") == "run_failed":
+            arch = self.e.p.settings(rid).get("arch") or {}
+            if arch.get("attempts", 1) < int(os.environ.get("POA_ARCH_TRIES", "2")):
+                self.e.start_architecture(rid, retry=True, why="the previous run failed")
+                action, resolve = "sent the same request again (the Architecture Agent reuses or restarts the run)", True
+            else:
+                self.e.alert(rid, f"the architecture run failed again: {inc['detail']}", self._owner(agent))
+                action = "failed twice: owner told; a person decides"
         elif kind == "AGENT_ERROR":
             text = f"{inc['data'].get('code', '')} {inc['detail']}"
             if ACCESS.search(text):

@@ -47,6 +47,8 @@ class TeamAgent:
     token_env: str = ""
     timeout_s: float = 30.0
     stage_minutes: float = 60.0
+    protocol: str = "poa-msg"                 # "poa-msg" (poa.msg/v1) or "architecture-api" (Raj's REST API)
+    driver: str = "poa"                       # architecture-api: who starts runs: "poa", or "tdrf" (POA only follows)
 
     @property
     def connected(self) -> bool:
@@ -91,7 +93,8 @@ def team_agents() -> dict[str, TeamAgent]:
         name, owner, minutes = DEFAULTS[aid]
         c = cfg.get(aid, {}) if isinstance(cfg.get(aid, {}), dict) else {}
         out[aid] = TeamAgent(aid, c.get("name", name), c.get("owner", owner), c.get("url", ""), c.get("token_env", ""),
-                             float(c.get("timeout_s", 30)), float(c.get("stage_minutes", minutes)))
+                             float(c.get("timeout_s", 30)), float(c.get("stage_minutes", minutes)),
+                             str(c.get("protocol", "poa-msg")), str(c.get("driver", "poa")))
     return out
 
 

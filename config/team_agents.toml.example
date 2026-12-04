@@ -17,9 +17,12 @@ stage_minutes = 60
 
 [agents.architecture]
 owner = "Raj Shrivastav"
-url = ""
-token_env = "ARCH_AGENT_TOKEN"
-stage_minutes = 2880          # includes the manager's approval
+url = "https://architecture-agent.vercel.app"   # its own REST API (Architecture-agent-API.md), not poa.msg/v1
+protocol = "architecture-api"
+driver = "poa"                # POA starts the run (after TDRF_CREATED, or at hand-off while the TDRF agent is not
+                              # connected); "tdrf" when the TDRF agent starts runs itself
+token_env = "ARCH_AGENT_API_KEY"
+stage_minutes = 2880          # includes the developer's interview and the manager's approval
 
 [agents.jira]
 owner = "Dhruv Patel"

@@ -55,7 +55,7 @@ class Monitor:
         cur = s.get("pipeline_stage") or "PLANNED"
         ci, ni = stage_index(cur), stage_index(stage)
         owner = STAGE_OWNER.get(stage)
-        if owner and msg.sender != owner:
+        if owner and msg.sender not in (owner, "poa"):            # POA records a manager's approval itself
             self.raise_(rid, "WRONG_SENDER", "warning", f"{stage} reported by {msg.sender}, expected {owner}",
                         agent=msg.sender, dedupe=f"{rid}:wrong:{stage}:{msg.sender}")
         if ni < ci:
@@ -72,6 +72,8 @@ class Monitor:
         for inc in self.store.incidents_list(rid, "open"):
             if inc["kind"] == "STALLED":
                 self.store.incident_update(inc["id"], status="resolved", action=f"moved on: {stage}")
+        if stage == "TDRF_CREATED":
+            self.e.start_architecture(rid, why="the TDRF record exists")
         if stage == "DELIVERED":
             self.store.locks_release(rid)
             self.store.set_run_status(rid, "COMPLETED", actor=msg.sender, reason="delivered to the requester by the handoff agent")
