@@ -141,7 +141,12 @@ class FlowEngine:
         for inc in self.store.incidents_list(rid, "open"):
             if inc["kind"] == "HUMAN_WAIT" and inc["data"].get("ask") == ask_id:
                 self.store.incident_update(inc["id"], status="resolved", action=f"answered by {actor}")
-        getattr(self, f"_apply_{a['kind']}")(rid, a, choices, text, actor)
+        try:
+            getattr(self, f"_apply_{a['kind']}")(rid, a, choices, text, actor)
+        except FlowError:
+            a["answered"] = None                        # refused (e.g. a reason is missing): the person answers again
+            self.store.put(rid, f"ask:{ask_id}", a)
+            raise
         return a
 
     def answer_text(self, rid: str, text: str, actor: str) -> dict | None:
@@ -433,60 +438,147 @@ class FlowEngine:
         self.dispatch(rid)
         return True
 
-    def poll_architecture(self) -> int:
+    def poll_architecture(self, only: str = "", now_: bool = False) -> int:
+        """Poll open architecture runs: every POLL_SECONDS, or every WEBHOOK_POLL_SECONDS once the agent notifies POA.
+        `only` + `now_`: poll one run at once (a notification arrived)."""
         a = self.agents["architecture"]
         if not (a.connected and a.protocol == "architecture-api"):
             return 0
-        from .architecture import POLL_SECONDS, ArchitectureAPI
+        from .architecture import FEEDBACK_RESEND_S, POLL_SECONDS, WEBHOOK_POLL_SECONDS, ArchitectureAPI
         api, n = ArchitectureAPI(a, self.arch_http), 0
-        for r in self.store.runs():
+        for r in ([self.store.run(only)] if only else self.store.runs()):
             if r["status"] != "HANDED_OFF":
                 continue
             s = self.p.settings(r["id"])
             arch = s.get("arch") or {}
             if s.get("flow") != "team" or not arch.get("session_id") or arch.get("done"):
                 continue
-            if self.clock() - arch.get("polled_at", 0) < POLL_SECONDS:
+            every = WEBHOOK_POLL_SECONDS if arch.get("notified") else POLL_SECONDS
+            if not now_ and self.clock() - arch.get("polled_at", 0) < every:
                 continue
             self._settings(r["id"], arch={**arch, "polled_at": self.clock()})
             for m in api.poll(r["id"], arch, self):
                 self.receive(m, via="architecture")
                 n += 1
+            fb = (self._settings(r["id"]).get("arch") or {}).get("feedback") or {}
+            if fb and self.clock() - fb.get("sent_at", 0) > FEEDBACK_RESEND_S:
+                self._feedback_overdue(r["id"], fb)
         return n
 
+    def on_arch_notification(self, body: dict) -> dict:
+        """The Architecture Agent's own notification (architecture.status_changed / approval_recorded). Only a
+        wake-up: POA polls the run's result at once and never trusts the notification's content."""
+        sid, req = str(body.get("session_id", "")), str(body.get("request_id", ""))
+        rid = ""
+        for r in self.store.runs():
+            arch = self.p.settings(r["id"]).get("arch") or {}
+            if (sid and arch.get("session_id") == sid) or (req and (arch.get("request_id") == req or r["id"] == req)):
+                rid = r["id"]
+                break
+        if not rid:
+            raise FlowError(f"no request for architecture session {sid or req or '?'}")
+        arch = self._settings(rid).get("arch") or {}
+        self._settings(rid, arch={**arch, "notified": True})
+        ver = f", version {body['document_version']}" if body.get("document_version") else ""
+        self.event(rid, f"Architecture Agent: {body.get('type', 'notification')} ({body.get('status', '')}{ver})", "architecture")
+        return {"request_id": rid, "messages": self.poll_architecture(only=rid, now_=True)}
+
     def on_arch_drafted(self, rid: str, payload: dict) -> None:
+        """A document version arrived (1 = first, 2+ = a revision after requested changes). Each version needs the
+        manager's approval again: the agent's gate goes back to pending_approval with every new version."""
         s = self._settings(rid)
         arch = s.get("arch") or {}
-        self._settings(rid, arch={**arch, "document_stored": True, "drafted": payload})
-        if arch.get("approved"):
+        version = int(payload.get("version") or 1)
+        have = arch.get("doc_version") or (1 if arch.get("document_stored") else 0)
+        upd = {**arch, "document_stored": True, "doc_version": max(version, have), "drafted": payload}
+        if version > have and arch.get("feedback"):
+            upd["feedback"] = None                                       # the requested changes arrived
+        self._settings(rid, arch=upd)
+        if arch.get("approved") or version < have:
             return
-        gate = (payload.get("gate") or {}).get("state", "")
-        if gate and gate not in ("pending_approval", "pending", "rejected"):
-            return                                               # approved on the Architecture Agent's side
+        if (payload.get("gate") or {}).get("state") == "approved":
+            return                                                       # ARCH_APPROVED follows in the same poll
+        for x in self.asks(rid):                                         # an older version's question is out of date
+            if x["kind"] == "arch_approval" and x.get("answered") is None and x["meta"].get("version", 1) < version:
+                x["answered"] = {"by": f"superseded by document version {version}", "choices": [], "text": "", "at": now()}
+                self.store.put(rid, f"ask:{x['id']}", x)
+        if any(x["kind"] == "arch_approval" and x["meta"].get("version", 1) == version for x in self.asks(rid)):
+            return
+        if version > 1:
+            for inc in self.store.incidents_list(rid, "open"):
+                if inc["kind"] == "ARCH_CHANGES":
+                    self.store.incident_update(inc["id"], status="resolved", action=f"revised document version {version} arrived")
         proj = s.get("project_confirmed") or {}
         who = proj.get("manager") or "the manager"
         std = payload.get("standards") or {}
         detail = (f"{std.get('met')}/{std.get('total')} standards met, {std.get('exception') or 0} exceptions"
                   if std.get("total") else "")
-        self.ask(rid, "arch_approval", f"The architecture for {self.store.run(rid)['title']} is ready. Approve it so the "
+        what = "is ready" if version == 1 else f"was revised (version {version})"
+        self.ask(rid, "arch_approval", f"The architecture for {self.store.run(rid)['title']} {what}. Approve it so the "
                                        "Jira agent can create the tasks?",
                  [{"id": "approve", "label": "Approve the architecture", "detail": detail},
-                  {"id": "changes", "label": "Ask for changes", "detail": "say what should change"}],
+                  {"id": "changes", "label": "Ask for changes", "detail": "say what should change; the agent revises it"},
+                  {"id": "reject", "label": "Reject it", "detail": "say why; nothing goes to Jira"}],
                  "", allow_text=True, blocking=False,
                  meta={"for": who, "session_id": payload.get("session_id", ""), "document": payload.get("document", ""),
-                       "ui": payload.get("ui", "")})
-        self.alert(rid, f"architecture ready for approval: {payload.get('document') or 'see POA'}", who)
+                       "ui": payload.get("ui", ""), "version": version})
+        self.alert(rid, f"architecture {what}, waiting for approval: {payload.get('document') or 'see POA'}", who)
 
     def _apply_arch_approval(self, rid, a, choices, text, actor) -> None:
-        if "approve" in choices and "changes" not in choices:
-            self._record_stage(rid, "ARCH_APPROVED", {"approved_by": actor})
+        """The manager's decision is recorded in the Architecture Agent's gate; changes also go to the agent, which
+        revises the document in the same session."""
+        text = (text or "").strip()
+        if choices == ["approve"]:
+            decision = "approved"
+        elif "reject" in choices and "approve" not in choices:
+            decision = "rejected"
+        elif ("changes" in choices or (text and not choices)) and "approve" not in choices:
+            decision = "changes_requested"
+        else:
+            raise FlowError("choose one: approve, ask for changes, or reject")
+        if decision != "approved" and not text:
+            raise FlowError("say what should change, or why it is rejected")
+        sid, version = a["meta"].get("session_id", ""), a["meta"].get("version", 1)
+        if sid:
+            self.send(rid, "architecture", "answer", "ARCH_DECISION",
+                      {"session_id": sid, "decision": decision, "approver": actor, "role": "manager", "comment": text},
+                      key_parts=("arch-decision", sid, version, decision))
+        if decision == "approved":
+            self.dispatch(rid)
+            self._record_stage(rid, "ARCH_APPROVED", {"approved_by": actor, "version": version})
             self.forward_architecture(rid)
             return
         agent = self.agents["architecture"]
-        self.monitor.raise_(rid, "ARCH_CHANGES", "error", f"{actor} asked for changes to the architecture: {text or '(no detail)'}",
-                            agent="architecture", dedupe=f"{rid}:archchanges:{a['id']}", data={"ask": a["id"], "ui": a["meta"].get("ui", "")})
-        self.alert(rid, f"changes asked for the architecture: {text}. Developer: continue in the Architecture Agent "
-                        f"{a['meta'].get('ui', '')}", f"{agent.name} owner {agent.owner}".strip())
+        if decision == "changes_requested" and sid:
+            fb = {"text": f"Manager feedback: {text}", "sent_at": self.clock(), "by": actor, "version": version, "resent": 0}
+            self.send(rid, "architecture", "answer", "ARCH_FEEDBACK", {"session_id": sid, "text": fb["text"]},
+                      key_parts=("arch-feedback", sid, version, 0))
+            self._settings(rid, arch={**(self._settings(rid).get("arch") or {}), "feedback": fb})
+        self.dispatch(rid)
+        verb = "rejected the architecture" if decision == "rejected" else "asked for changes to the architecture"
+        self.monitor.raise_(rid, "ARCH_CHANGES", "error", f"{actor} {verb}: {text}",
+                            agent="architecture", dedupe=f"{rid}:archchanges:{a['id']}",
+                            data={"ask": a["id"], "ui": a["meta"].get("ui", ""), "decision": decision})
+        if decision == "changes_requested":
+            after = (" The Architecture Agent revises the document; a developer may need to answer its questions there "
+                     + a["meta"].get("ui", "")).rstrip()
+        else:
+            after = " Nothing goes to Jira."
+        self.alert(rid, f"{actor} {verb}: {text}.{after}", f"{agent.name} owner {agent.owner}".strip())
+
+    def _feedback_overdue(self, rid: str, fb: dict) -> None:
+        """No new document version 15 minutes after the feedback: send it once more (the agent's advice), then raise."""
+        arch = self._settings(rid).get("arch") or {}
+        if fb.get("resent", 0) < 1:
+            self.send(rid, "architecture", "answer", "ARCH_FEEDBACK", {"session_id": arch["session_id"], "text": fb["text"]},
+                      key_parts=("arch-feedback", arch["session_id"], fb["version"], 1))
+            self._settings(rid, arch={**arch, "feedback": {**fb, "resent": 1, "sent_at": self.clock()}})
+            self.event(rid, "no revised architecture 15 minutes after the feedback: sent it once more", "poa")
+            self.dispatch(rid)
+            return
+        self._settings(rid, arch={**arch, "feedback": None})
+        self.monitor.raise_(rid, "STALLED", "error", "the Architecture Agent did not revise the document after the "
+                            "manager's feedback was sent twice", agent="architecture", dedupe=f"{rid}:archfb:{fb['version']}")
 
     # ------------------------------------------------------------------ the Jira agent (its own REST API)
     def on_jira_chat(self, rid: str, p: dict) -> None:

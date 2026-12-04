@@ -60,6 +60,16 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
         if a is None and not getattr(request.state, "user", None) and (serverless or p.agent_auth.configured()):
             raise HTTPException(401, "an agent token with scope flow is required")
         via = a.name if a is not None and a.source != "legacy" and a.name in p.flow.agents else None
+        if body.get("source") == "architecture-agent" or str(body.get("type", "")).startswith("architecture."):
+            # the Architecture Agent's own notification format: only a wake-up, POA re-reads the run's result itself
+            if a is not None and via != "architecture":
+                raise HTTPException(403, "architecture notifications need the architecture agent's own token")
+            try:
+                out = p.flow.on_arch_notification(body)
+            except FlowError as e:
+                raise HTTPException(404, str(e))
+            maybe_tick()
+            return out
         rid = str(body.get("request_id", ""))
         try:
             p.store.run(rid)

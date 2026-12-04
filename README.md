@@ -366,22 +366,31 @@ The Architecture Agent has its own REST API (`https://architecture-agent.vercel.
 
 1. **Start:** once the TDRF agent reports the TDRF record, POA calls `POST /api/tdrf/request`. While the TDRF agent is
    not connected, POA does this right after the hand-off. The request carries:
-   - `request_id`: the TDRF number, or POA's request ID if there is none yet;
-   - `task_key`: POA's request ID;
+   - `request_id` and `task_key`: POA's request ID, kept for the life of the request. A different `request_id` would
+     start a second run, so the TDRF number goes into `context` instead;
    - what to build;
    - the existing repositories and tech stack;
    - constraints and assumptions;
    - POA's architecture brief and the memory agent's findings as context.
 
    The same `request_id` is used on every attempt, so a retry never makes a second run.
-2. **Interview:** the developer answers the agent's questions in its own UI. The link is shown on the request in POA,
-   and POA polls the run every 45 seconds.
+2. **Interview:** the developer answers the agent's questions in its own UI. The link is shown on the request in POA.
+   - POA polls the run every 45 seconds.
+   - Once the agent notifies POA (`POST /api/flow/messages` with the architecture agent's own POA token), each
+     notification makes POA check that run at once, and the poll slows to every 10 minutes.
 3. **Document ready:** POA stores `document.json` and asks the project's manager to approve it, on the Questions page
-   or the request page.
-   - If the agent's own gate already says approved, POA skips the question.
-   - "Ask for changes" raises an incident and tells the architecture owner and the developer.
-4. **Approved:** POA sends the architecture to the Jira agent.
+   or the request page. Only `gate.state == "approved"` counts as approved.
+4. **The manager's decision** is recorded in the agent's gate (`POST /api/session/{id}/approval`):
+   - **Approve:** the architecture goes to the Jira agent.
+   - **Ask for changes:** a reason is required. POA also sends it to the agent (`POST /api/session/{id}/message`), which
+     revises the document in the same session.
+     - A revision can take minutes, so a timeout is not a failure.
+     - A new `artifacts.version` replaces the open question with a new one for the revised document.
+     - With no new version after 15 minutes, POA sends the feedback once more, then raises an incident.
+   - **Reject:** a reason is required. Nothing goes to Jira, and the owners are told.
 5. **A failed run** is sent once more with the same `request_id`; a second failure goes to a person.
+
+Questions and answers: `docs/contracts/architecture-agent-questions.md` (answered 4 Dec 2026).
 
 ### The memory agent (Nikhil Jaiswal)
 
