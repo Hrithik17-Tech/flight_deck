@@ -383,6 +383,46 @@ The Architecture Agent has its own REST API (`https://architecture-agent.vercel.
 4. **Approved:** POA sends the architecture to the Jira agent.
 5. **A failed run** is sent once more with the same `request_id`; a second failure goes to a person.
 
+### The memory agent (Nikhil Jaiswal)
+
+The memory agent is a project knowledge graph served as an MCP server
+(`https://project-memory-ten.vercel.app/mcp?project=alumni`). POA uses an adapter (`poa/flow/memory_mcp.py`; config:
+`protocol = "memory-mcp"`, the *intake* key in `MEMORY_AGENT_KEY`).
+
+1. **What exists:** once the project is confirmed, POA asks `ask_project` one question per confirmed feature, five at a
+   time, with "Yes, Partly or No first".
+   - The answers become *exists / partial / missing*, with the routes, files and graph IDs as evidence.
+   - The graph commit (`graph_freshness`) is recorded as the report's revision. When the graph is behind the code,
+     every feature says so.
+2. **Already exists:** the requester chooses which of those features should still change.
+3. **Gap analysis:** POA's gap analysis uses the answers as evidence; partial features are planned as changes.
+4. **Errors:**
+   - A refused or wrong key (401/403) is not retried.
+   - An unreachable server is retried by the outbox.
+   - After the retries, POA continues with its own code scan, and the plan then needs a person's approval.
+5. **Limits:**
+   - Each key reads one project, so POA chooses the project from its register (`memory_project` there).
+   - POA checks at most 15 features (`POA_MEMORY_MAX_FEATURES`) within 200 s (`POA_MEMORY_BUDGET_S`).
+
+Questions for the memory agent's owner: `docs/contracts/memory-agent-questions.md`.
+
+### The Jira agent (Dhruv Patel)
+
+The Jira agent has its own REST API (`https://jira-agent-three.vercel.app`), so POA uses an adapter
+(`poa/flow/jira_agent.py`; config: `protocol = "jira-api"`, key in `JIRA_AGENT_API_KEY`, `site` for ticket links).
+
+1. **Start:** once the architecture is approved, POA calls `POST /api/sessions` with the architecture session and the
+   project's Jira key. The Jira agent fetches the hand-off from the Architecture Agent itself.
+   - The same session and project return the same chat, so a retry never duplicates tickets.
+2. **A person confirms every ticket.** Each "Ticket n of N … create it? (yes/no)" appears on POA's Questions page for the
+   project's product owner. Only that person's answer is sent: "yes", "no", or a change such as "yes, but priority High".
+   - POA never answers by itself.
+   - POA never resends an answer after an error; the person is asked to check the ticket links and answer again.
+   - Answers given in the Jira agent's own screen are picked up by polling.
+3. **Finished:** the created tickets (with Jira links) are recorded and handed to the Git agent.
+
+Questions for the API owner: `docs/contracts/jira-agent-questions.md`.
+
 ## Connections to the other agents (Track A)
 
 | What | How to switch it on |

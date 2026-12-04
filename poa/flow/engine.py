@@ -44,6 +44,8 @@ class FlowEngine:
         self._agents = None
         self._lock = threading.Lock()
         self.arch_http = None                    # httpx.Client for the Architecture Agent (tests inject a mock)
+        self.jira_http = None                    # httpx.Client for the Jira agent (tests inject a mock)
+        self.memory_http = None                  # httpx.Client for the memory agent's MCP server (tests inject a mock)
         from .monitor import Monitor
         from .resolver import Resolver
         self.monitor, self.resolver = Monitor(self), Resolver(self)
@@ -284,7 +286,9 @@ class FlowEngine:
             return
         reqs = self.store.get(rid, "requirements", RequirementSet)
         p = s.get("project_confirmed") or {}
+        reg = cfg.projects().get(p.get("project", ""))
         payload = {"project": p.get("project", self.store.run(rid)["project_id"]), "repos": p.get("repos", []),
+                   "memory_project": reg.memory_project if reg else "",
                    "features": [{"key": r.key, "title": r.title, "description": r.description, "search_hints": r.search_hints}
                                 for r in reqs.analysis.requirements]}
         attempt = (s.get("memory_request") or {}).get("attempt", 0) + 1
@@ -484,6 +488,84 @@ class FlowEngine:
         self.alert(rid, f"changes asked for the architecture: {text}. Developer: continue in the Architecture Agent "
                         f"{a['meta'].get('ui', '')}", f"{agent.name} owner {agent.owner}".strip())
 
+    # ------------------------------------------------------------------ the Jira agent (its own REST API)
+    def on_jira_chat(self, rid: str, p: dict) -> None:
+        """A new state of the Jira agent's chat: record tickets, put its question to a person, or finish the stage."""
+        s = self._settings(rid)
+        prev = s.get("jira") or {}
+        if prev.get("done"):
+            return
+        state = {**prev, "chat_id": p["chat_id"], "title": p.get("title", ""), "tickets": p.get("tickets"),
+                 "created": p.get("created", []), "turns": p.get("turns", 0), "updated_at": p.get("updated_at", "")}
+        self._settings(rid, jira=state)
+        # a question POA asked for an earlier turn was answered somewhere else (the Jira agent's own UI)
+        for x in self.asks(rid):
+            if x["kind"] == "jira_confirm" and x.get("answered") is None and x["meta"].get("turn", 0) < p.get("turns", 0):
+                x["answered"] = {"by": "the Jira agent's own screen", "choices": [], "text": "", "at": now()}
+                self.store.put(rid, f"ask:{x['id']}", x)
+        if p.get("asking"):
+            if any(x["kind"] == "jira_confirm" and x["meta"].get("turn") == p.get("turns") for x in self.asks(rid)):
+                return                                                   # already asked for this turn
+            proj = s.get("project_confirmed") or {}
+            who = proj.get("product_owner") or s.get("requester") or "the product owner"
+            done = ", ".join(c["key"] for c in p.get("created", []) if c.get("key"))
+            self.ask(rid, "jira_confirm", "The Jira agent asks: " + p.get("last_agent", "")[-1500:],
+                     [{"id": "yes", "label": "Yes, create it"}, {"id": "no", "label": "No, skip it"}],
+                     "", allow_text=True, blocking=False,
+                     meta={"for": who, "chat_id": p["chat_id"], "turn": p.get("turns", 0), "created_so_far": done})
+            return
+        if p.get("created"):
+            keys = [c["key"] for c in p["created"] if c.get("key")]
+            self._settings(rid, jira={**state, "done": True})
+            self._record_stage(rid, "JIRA_CREATED", {"tickets": keys})
+            self.send(rid, "git", "handoff", "JIRA_CREATED",
+                      {"tdrf_id": s.get("tdrf_id", ""), "tickets": p["created"], "project": s.get("project_confirmed") or {},
+                       "architecture_session": (s.get("arch") or {}).get("session_id", "")},
+                      key_parts=("jira-to-git", p["chat_id"]))
+            self.event(rid, f"Jira tickets created: {', '.join(keys)}; handed to the Git agent", "jira")
+            self.dispatch(rid)
+
+    def _apply_jira_confirm(self, rid, a, choices, text, actor) -> None:
+        """Only a person's own answer is sent: the Jira agent creates a ticket only on that yes."""
+        reply = text or ("yes" if "yes" in choices else "no" if "no" in choices else "")
+        if not reply:
+            raise FlowError("answer yes or no, or write what to change")
+        mid = self.send(rid, "jira", "answer", "", {"chat_id": a["meta"]["chat_id"], "text": reply, "by": actor},
+                        reply_to="", key_parts=("jira-answer", a["id"], self.clock()))
+        self.dispatch(rid)
+        m = self.store.msg_get(mid) or {}
+        if m.get("status") != "acked":
+            # never resent automatically: a resent "yes" could confirm the NEXT ticket. The person answers again.
+            if m.get("status") == "pending":
+                self.store.msg_update(mid, status="failed", last_error=m.get("last_error") or "not delivered")
+            a["answered"] = None
+            self.store.put(rid, f"ask:{a['id']}", a)
+            raise FlowError(f"the Jira agent did not take the answer ({m.get('last_error') or 'not delivered'}); "
+                            "check the ticket links, then answer again")
+        self.event(rid, f"{actor} answered the Jira agent: {reply[:200]}", actor)
+
+    def poll_jira(self) -> int:
+        a = self.agents["jira"]
+        if not (a.connected and a.protocol == "jira-api"):
+            return 0
+        from .jira_agent import POLL_SECONDS, JiraAgentAPI
+        api, n = JiraAgentAPI(a, self.jira_http), 0
+        for r in self.store.runs():
+            if r["status"] != "HANDED_OFF":
+                continue
+            s = self.p.settings(r["id"])
+            j = s.get("jira") or {}
+            if s.get("flow") != "team" or not j.get("chat_id") or j.get("done"):
+                continue
+            if self.clock() - j.get("polled_at", 0) < POLL_SECONDS:
+                continue
+            self._settings(r["id"], jira={**j, "polled_at": self.clock()})
+            m = api.poll(r["id"], j["chat_id"])
+            if m and m["payload"].get("turns", 0) != j.get("turns"):
+                self.receive(m, via="jira")
+                n += 1
+        return n
+
     def _record_stage(self, rid: str, stage: str, payload: dict) -> None:
         m = Msg(message_id=new_id(), request_id=rid, sender="poa", receiver="poa", type="result", stage=stage, payload=payload)
         self.monitor.stage_event(rid, m)
@@ -536,7 +618,7 @@ class FlowEngine:
         """One synchronous call, not through the outbox (used for quick lookups); logged both ways."""
         agent = self.agents[msg.receiver]
         self._queue(msg)
-        d = self.transport(agent, msg.wire())
+        d = self._send_to(agent, msg.wire())
         self.store.msg_update(msg.message_id, status="acked" if d.ok else "failed", attempts=1, last_error=d.error)
         for r in d.replies:
             self.receive(r, via=msg.receiver, process=False)
@@ -580,6 +662,12 @@ class FlowEngine:
         if agent.protocol == "architecture-api":
             from .architecture import ArchitectureAPI
             return ArchitectureAPI(agent, self.arch_http).send(wire)
+        if agent.protocol == "memory-mcp":
+            from .memory_mcp import MemoryMCP
+            return MemoryMCP(agent, self.memory_http).send(wire)
+        if agent.protocol == "jira-api":
+            from .jira_agent import JiraAgentAPI
+            return JiraAgentAPI(agent, self.jira_http).send(wire)
         return self.transport(agent, wire)
 
     def command(self, rid: str, to: str, action: str, task_key: str = "", reason: str = "", actor: str = "poa") -> str:
@@ -645,6 +733,8 @@ class FlowEngine:
                 ui = (msg.payload.get("links") or {}).get("ui")
                 if ui:
                     self.alert(rid, f"the Architecture Agent has questions for the developer: {ui}", "the developer")
+            if msg.sender == "jira" and msg.payload.get("chat_id"):
+                self.on_jira_chat(rid, msg.payload)
             return
         if t == "command":
             raise FlowError("agents do not send commands to POA; send a question instead")
@@ -684,11 +774,12 @@ class FlowEngine:
     def tick(self) -> dict:
         """Send what is due, run the monitor, let the resolver act. Idempotent; call it as often as you like."""
         sent = self.dispatch()
-        try:
-            self.poll_architecture()
-        except Exception as e:  # noqa: BLE001 - one agent's outage never stops the monitor
-            import logging
-            logging.getLogger("poa.flow").warning("architecture poll failed: %s", e)
+        for poll in (self.poll_architecture, self.poll_jira):
+            try:
+                poll()
+            except Exception as e:  # noqa: BLE001 - one agent's outage never stops the monitor
+                import logging
+                logging.getLogger("poa.flow").warning("%s failed: %s", poll.__name__, e)
         raised = self.monitor.check_all()
         handled = self.resolver.handle_open()
         if self._broadcast_cancellations():
@@ -723,7 +814,9 @@ class FlowEngine:
                 "asks": self.asks(rid), "agent_status": s.get("agent_status") or {},
                 "messages": [{k: m[k] for k in ("id", "direction", "sender", "receiver", "type", "stage", "task_key", "seq",
                                                 "status", "attempts", "last_error", "created_at")} for m in self.store.msg_list(rid)],
-                "incidents": self.store.incidents_list(rid), "locks": self.store.locks_of(rid)}
+                "incidents": self.store.incidents_list(rid), "locks": self.store.locks_of(rid),
+                "architecture": {k: (s.get("arch") or {}).get(k) for k in ("session_id", "status", "links", "approved", "request_id")},
+                "jira": {k: (s.get("jira") or {}).get(k) for k in ("chat_id", "title", "tickets", "created", "done")}}
 
 
 def parse_choices(text: str, a: dict) -> list[str] | None:

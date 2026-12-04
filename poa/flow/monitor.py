@@ -115,17 +115,9 @@ class Monitor:
         elif status == "AWAITING_REQUESTER":
             a = self.e.open_ask(rid)
             if a:
-                age_h = (now - a["created_at"]) / 3600
-                remind, escalate = float(os.environ.get("POA_REMIND_HOURS", "24")), float(os.environ.get("POA_ESCALATE_HOURS", "72"))
-                if age_h >= escalate and a["reminders"] < 2:
-                    a["reminders"] = 2
-                    self.store.put(rid, f"ask:{a['id']}", a)
-                    n += bool(self.raise_(rid, "HUMAN_WAIT", "warning", f"{a['id']} unanswered for {age_h:.0f} h",
-                                          dedupe=f"{rid}:humanwait:{a['id']}", data={"ask": a["id"]}))
-                elif age_h >= remind and a["reminders"] < 1:
-                    a["reminders"] = 1
-                    self.store.put(rid, f"ask:{a['id']}", a)
-                    self.e.alert(rid, f"reminder: {a['question']}", "requester")
+                n += self._remind(rid, a, now)
+        elif status == "HANDED_OFF" and self.e.open_ask(rid, blocking_only=False):
+            n += self._remind(rid, self.e.open_ask(rid, blocking_only=False), now)   # waiting on a person, not stalled
         elif status == "HANDED_OFF":
             cur = s.get("pipeline_stage") or "PLANNED"
             i = stage_index(cur)
@@ -139,6 +131,26 @@ class Monitor:
                                           f"{(now - since) / 60:.0f} min after {cur} (expected {nxt})", agent=owner,
                                           dedupe=f"{rid}:stalled:{cur}", data={"stage": cur, "expected": nxt}))
         return n
+
+
+def _remind_impl(mon, rid: str, a: dict, now: float) -> int:
+    """A question waiting for a person: a reminder after POA_REMIND_HOURS, an incident after POA_ESCALATE_HOURS."""
+    age_h = (now - a["created_at"]) / 3600
+    remind, escalate = float(os.environ.get("POA_REMIND_HOURS", "24")), float(os.environ.get("POA_ESCALATE_HOURS", "72"))
+    who = (a.get("meta") or {}).get("for") or "requester"
+    if age_h >= escalate and a["reminders"] < 2:
+        a["reminders"] = 2
+        mon.store.put(rid, f"ask:{a['id']}", a)
+        return int(bool(mon.raise_(rid, "HUMAN_WAIT", "warning", f"{a['id']} unanswered for {age_h:.0f} h ({who})",
+                                   dedupe=f"{rid}:humanwait:{a['id']}", data={"ask": a["id"]})))
+    if age_h >= remind and a["reminders"] < 1:
+        a["reminders"] = 1
+        mon.store.put(rid, f"ask:{a['id']}", a)
+        mon.e.alert(rid, f"reminder: {a['question'][:300]}", who)
+    return 0
+
+
+Monitor._remind = _remind_impl
 
 
 def find_cycle(graph: dict[str, set[str]]) -> list[str] | None:

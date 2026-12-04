@@ -5,8 +5,10 @@
 
 [agents.memory]
 owner = "Nikhil Jaiswal"
-url = ""
-token_env = "MEMORY_AGENT_TOKEN"
+url = "https://project-memory-ten.vercel.app/mcp?project=alumni"   # the project knowledge graph, an MCP server
+protocol = "memory-mcp"
+token_env = "MEMORY_AGENT_KEY"  # POA uses the *intake* key; it may read only the project in the url
+timeout_s = 120                 # per question; POA asks one question per feature, five at a time
 stage_minutes = 30
 
 [agents.tdrf]
@@ -26,8 +28,11 @@ stage_minutes = 2880          # includes the developer's interview and the manag
 
 [agents.jira]
 owner = "Dhruv Patel"
-url = ""
-token_env = "JIRA_AGENT_TOKEN"
+url = "https://jira-agent-three.vercel.app"     # its own REST API (JIRA-agent-API.md), not poa.msg/v1
+protocol = "jira-api"
+site = "https://dhruvp2145demo.atlassian.net"   # for ticket links
+token_env = "JIRA_AGENT_API_KEY"
+# Every ticket needs a person's yes: POA shows each question to the project's product owner and never answers itself.
 stage_minutes = 60
 
 [agents.git]

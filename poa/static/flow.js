@@ -6,7 +6,7 @@
   const AGENT = { memory: "Memory agent", tdrf: "TDRF agent", architecture: "Architecture agent", jira: "Jira agent",
     git: "Git agent", coding: "Coding agent", testing: "Testing agent", handoff: "Handoff agent", poa: "POA" };
   const KIND = { scope: "What to build", project: "Which project", existing: "Already exists", agent_question: "An agent asks",
-    arch_approval: "Approve the architecture" };
+    arch_approval: "Approve the architecture", jira_confirm: "Confirm a Jira ticket" };
   const INCIDENT = { TIMEOUT: "No answer in time", DELIVERY_FAILED: "Could not reach an agent", NOT_CONNECTED: "Agent not connected yet",
     AGENT_REJECTED: "Agent refused a message", AGENT_ERROR: "Agent reported an error", STALLED: "Nothing happening",
     LOOP: "Too many rework loops", HUMAN_WAIT: "Waiting on a person", ASSIGNMENT: "Nobody to assign it to",
@@ -53,7 +53,8 @@
     const multi = a.multi, opts = a.options || [];
     const input = (o, i) => `<label class="ask-opt"><input type="${multi ? "checkbox" : "radio"}" name="c-${esc(a.id)}" value="${esc(o.id)}" ${!multi && i === 0 && !a.allow_text ? "required" : ""}>
       <span><strong>${esc(o.label)}</strong>${o.id !== o.label && !/^\d+$/.test(o.id) ? ` <span class="mono small muted">${esc(o.id)}</span>` : ""}${o.detail ? `<span class="muted small d">${esc(o.detail)}</span>` : ""}</span></label>`;
-    const help = a.kind === "scope" ? "Tick what to build now. Anything left out is kept as parked."
+    const help = a.kind === "jira_confirm" ? "Read the proposed ticket. Yes creates it in Jira, No skips it, or write a change such as \"yes, but priority High\". Only a person's answer creates a ticket."
+      : a.kind === "scope" ? "Tick what to build now. Anything left out is kept as parked."
       : a.kind === "existing" ? "Tick only what should still be changed. The rest is kept exactly as it is."
       : a.kind === "project" ? "Pick the project, or describe it if it is not listed." : "";
     return `<form class="ask-form" data-ask="${esc(a.id)}" data-rid="${esc(a.run_id)}">
@@ -231,7 +232,12 @@
           <dt>Build now</dt><dd>${listKeys("selected")}</dd><dt>Parked</dt><dd>${listKeys("parked")}</dd><dt>Kept as it is</dt><dd>${listKeys("dropped")}</dd>
           <dt>Project</dt><dd>${pr ? `<strong>${esc(pr.project)}</strong> <span class="muted small">${esc(pr.how)}</span>${pr.product_owner ? `<div class="muted small">product owner ${esc(pr.product_owner)}${pr.manager ? ` · manager ${esc(pr.manager)}` : ""}</div>` : ""}` : `<span class="muted small">not confirmed yet</span>`}</dd>
           <dt>Memory</dt><dd>${(t.memory || {}).degraded ? badge("warning", "Memory agent did not answer: POA's own scan") : (t.memory || {}).source === "poa-scan" ? `<span class="small">POA's own code scan (memory agent not connected)</span>` : mem ? `<span class="small">memory agent · ${esc(mem.revision || "")}</span>` : `<span class="muted small">not checked yet</span>`}</dd>
-          ${t.locks.length ? `<dt>Code locked</dt><dd>${t.locks.map((l) => `<span class="tag mono">${esc(l)}</span>`).join("")}</dd>` : ""}</dl>
+          ${t.locks.length ? `<dt>Code locked</dt><dd>${t.locks.map((l) => `<span class="tag mono">${esc(l)}</span>`).join("")}</dd>` : ""}
+          ${t.architecture?.session_id ? `<dt>Architecture</dt><dd><span class="small">${esc(t.architecture.approved ? "approved" : (t.architecture.status || "started").replaceAll("_", " "))}</span>
+            ${web(t.architecture.links?.ui) ? ` · <a href="${esc(web(t.architecture.links.ui))}" target="_blank" rel="noopener">interview</a>` : ""}
+            ${web(t.architecture.links?.document) ? ` · <a href="${esc(web(t.architecture.links.document))}" target="_blank" rel="noopener">document</a>` : ""}</dd>` : ""}
+          ${t.jira?.chat_id ? `<dt>Jira tickets</dt><dd>${(t.jira.created || []).map((c) => web(c.url) ? `<a class="tag mono" href="${esc(web(c.url))}" target="_blank" rel="noopener">${esc(c.key)}</a>` : `<span class="tag mono">${esc(c.key)}</span>`).join("") || `<span class="muted small">none yet</span>`}
+            <span class="muted small">${t.jira.done ? "all confirmed" : `${(t.jira.created || []).length} of ${t.jira.tickets ?? "?"} · each needs a person's yes`}</span></dd>` : ""}</dl>
           ${mem?.features?.length ? `<details class="plain" data-key="tf-mem"><summary>What the memory agent found (${mem.features.length})</summary><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Where</th></tr></thead><tbody>
             ${mem.features.map((f) => `<tr><td class="mono small">${esc(f.key || f.feature)}</td><td>${badge(f.status === "exists" ? "ok" : f.status === "partial" ? "PARTIAL" : "pending", String(f.status))}</td><td class="mono small">${esc((f.where || []).join(", "))}</td></tr>`).join("")}</tbody></table></div></details>` : ""}</div>
         <div><h3>Agents</h3>${agents.length ? `<ul class="tight small">${agents.map(([a, st]) => { const ui = web(st.ui || st.links?.ui); return `<li><strong>${esc(AGENT[a] || a)}</strong>: ${esc(st.message || st.state || JSON.stringify(st).slice(0, 120))}${st.waiting_on ? ` · waiting on ${esc(typeof st.waiting_on === "string" ? st.waiting_on : st.waiting_on.agent)}` : ""}${ui ? ` · <a href="${esc(ui)}" target="_blank" rel="noopener">open</a>` : ""}</li>`; }).join("")}</ul>` : `<p class="muted small">No status messages from agents yet.</p>`}

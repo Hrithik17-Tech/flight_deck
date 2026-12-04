@@ -47,8 +47,9 @@ class TeamAgent:
     token_env: str = ""
     timeout_s: float = 30.0
     stage_minutes: float = 60.0
-    protocol: str = "poa-msg"                 # "poa-msg" (poa.msg/v1) or "architecture-api" (Raj's REST API)
+    protocol: str = "poa-msg"                 # "poa-msg" (poa.msg/v1), "memory-mcp", "architecture-api" or "jira-api"
     driver: str = "poa"                       # architecture-api: who starts runs: "poa", or "tdrf" (POA only follows)
+    site: str = ""                            # jira-api: the Jira site, for ticket links (https://<x>.atlassian.net)
 
     @property
     def connected(self) -> bool:
@@ -67,6 +68,7 @@ class Project:
     product_owner: str = ""
     manager: str = ""
     jira_key: str = ""
+    memory_project: str = ""                 # the project name in the memory agent's graph, when it differs
 
 
 def _load(env: str, file: str, section: str) -> dict:
@@ -94,14 +96,14 @@ def team_agents() -> dict[str, TeamAgent]:
         c = cfg.get(aid, {}) if isinstance(cfg.get(aid, {}), dict) else {}
         out[aid] = TeamAgent(aid, c.get("name", name), c.get("owner", owner), c.get("url", ""), c.get("token_env", ""),
                              float(c.get("timeout_s", 30)), float(c.get("stage_minutes", minutes)),
-                             str(c.get("protocol", "poa-msg")), str(c.get("driver", "poa")))
+                             str(c.get("protocol", "poa-msg")), str(c.get("driver", "poa")), str(c.get("site", "")))
     return out
 
 
 def projects() -> dict[str, Project]:
     cfg = _load("POA_PROJECTS", "project_register.toml", "projects")
     return {pid: Project(pid, list(c.get("repos", [])), [k.lower() for k in c.get("keywords", [])],
-                         c.get("product_owner", ""), c.get("manager", ""), c.get("jira_key", ""))
+                         c.get("product_owner", ""), c.get("manager", ""), c.get("jira_key", ""), c.get("memory_project", ""))
             for pid, c in cfg.items() if isinstance(c, dict)}
 
 
