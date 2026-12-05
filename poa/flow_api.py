@@ -79,6 +79,9 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
                 return p.flow.on_memory_reindexed(body)
             except FlowError as e:
                 raise HTTPException(422, str(e))
+        missing = [k for k in ("request_id", "from", "to", "type") if not body.get(k)]
+        if missing:
+            raise HTTPException(422, f"not a poa.msg/v1 message: missing {', '.join(missing)}")
         rid = str(body.get("request_id", ""))
         try:
             p.store.run(rid)
