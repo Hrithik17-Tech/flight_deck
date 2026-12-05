@@ -4,11 +4,21 @@
   key        Bearer key from the variable named in token_env (MEMORY_AGENT_KEY): POA uses the *intake* key, which may
              read only its own project. Never logged and never sent to the browser.
 
-POA's MEMORY_CHECK question becomes one `ask_project` call per confirmed feature (a few at a time, within a time
-budget), asking for "Yes / Partly / No" first. The answers become POA's usual memory report:
+POA's MEMORY_CHECK question is answered per confirmed feature, a few at a time, within a time budget (the server's own
+advice, memory-agent-answers.md, 4 Dec 2026):
 
-  {"features": [{"key", "status": exists|partial|missing|unknown, "where": [...], "tests": [...], "notes"}],
-   "revision": "<graph commit>", "graph_current": bool}
+  1. `search` (exact, free, no AI) with the feature's title and search terms. It matches any single word, so no hit at
+     all means nothing like it exists: "missing", without an AI call.
+  2. otherwise `ask_project` (AI, daily budget, at most ~50 s), "Yes / Partly / No" first, quoting exact routes and
+     node IDs. A structured {"verdict", "evidence", "missing"} answer is used as soon as the server sends one.
+  3. evidence rule: a route counts only when its exact `METHOD /path` or node ID appears as evidence. Routes in
+     sentences that say they were not found are "unconfirmed", never "missing"; a Yes/Partly with no evidence at all
+     becomes "unconfirmed".
+
+The report is POA's usual memory report:
+
+  {"features": [{"key", "status": exists|partial|missing|unconfirmed|unknown, "where": [...], "tests": [...],
+                 "unconfirmed": [...], "notes"}], "revision": "<graph commit>", "graph_current": bool}
 
 `graph_freshness` gives the commit; when the graph is behind, every feature says so (the server's own rule).
 PROJECT_LOOKUP is not offered by this server (one project per key), so POA falls back to its project register.
@@ -136,15 +146,28 @@ class MemoryMCP:
         return Delivery(True, [reply], status=200)
 
     def _check(self, f: dict, project: str, task: str, extra: dict) -> dict:
+        started = time.monotonic()
+        tkey = f"{task}/{f.get('key', '')}"
+        base = {"key": f.get("key", ""), "feature": f.get("title", ""), "unconfirmed": []}
+        terms = " ".join([f.get("title", ""), *[str(h) for h in f.get("search_hints", [])][:8]])[:300]
+        hits: list[dict] | None = None
+        try:                                          # 1. free and exact: is there anything at all?
+            res = json.loads(self.tool("search", {"q": terms, "question": "anything like this feature?", "task": tkey, **extra}))
+            hits = [h for h in (res.get("result") or []) if isinstance(h, dict)] if isinstance(res, dict) else None
+        except (MemoryError_, ValueError):
+            hits = None                               # search failed: ask the AI anyway
+        if hits == []:
+            return {**base, "status": "missing", "where": [], "tests": [], "via": "search",
+                    "notes": f"No match in the project graph for: {terms}", "seconds": round(time.monotonic() - started, 1)}
         what = f.get("title", "") + (f" — {f['description']}" if f.get("description") else "")
         q = (f"Does the {project or 'project'} project already have this: {what[:1500]}\n"
              f"Answer Yes, Partly or No first. Then list the screens, APIs, tables and tests that already exist for it, "
-             f"and what is missing.")
-        started = time.monotonic()
-        text = self.tool("ask_project", {"question": q, "task": f"{task}/{f.get('key', '')}", "style": "short", **extra})
-        return {"key": f.get("key", ""), "feature": f.get("title", ""), "status": status_of(text),
-                "where": _evidence(text), "tests": [w for w in _evidence(text) if "test" in w.lower()],
-                "notes": text.strip()[:2000], "seconds": round(time.monotonic() - started, 1)}
+             f"quoting the exact METHOD /path or node ID of each, and say what is missing.")
+        text = self.tool("ask_project", {"question": q, "task": tkey, "style": "short", **extra})
+        out = {**base, **read_answer(text), "via": "ask_project", "seconds": round(time.monotonic() - started, 1)}
+        if hits:
+            out["search_hits"] = [h.get("id") for h in hits[:5] if h.get("id")]
+        return out
 
 
 def _rpc(r: httpx.Response) -> dict:
@@ -163,6 +186,33 @@ def _rpc(r: httpx.Response) -> dict:
         return r.json()
     except ValueError:
         return {"error": {"message": f"not JSON: {r.text[:200]}"}}
+
+
+UNSURE = re.compile(r"missing in the indexed|not (?:be )?found|could not find|couldn't find|no (?:such|matching) |"
+                    r"not (?:present|indexed)|does not (?:appear|exist)|unclear|not highlighted", re.I)
+
+
+def read_answer(text: str) -> dict:
+    """status, evidence and notes from one ask_project answer (structured JSON when the server sends it)."""
+    try:
+        j = json.loads(text)
+    except ValueError:
+        j = None
+    if isinstance(j, dict) and isinstance(j.get("result"), dict):
+        j = j["result"]
+    if isinstance(j, dict) and j.get("verdict") in ("exists", "partial", "missing"):
+        ev = [str(e) for e in j.get("evidence") or []]
+        return {"status": j["verdict"], "where": ev[:12], "tests": [e for e in ev if "test" in e.lower()],
+                "notes": ("Missing: " + "; ".join(map(str, j.get("missing") or [])) if j.get("missing") else "")[:2000],
+                "graph_commit": j.get("graph_commit", "")}
+    status = status_of(text)
+    unsure_lines = [ln for ln in re.split(r"(?<=[.!?])\s+|\n", text) if UNSURE.search(ln)]
+    unconfirmed = [e for ln in unsure_lines for e in _evidence(ln)]
+    where = [e for e in _evidence(text) if e not in unconfirmed]
+    if status in ("exists", "partial") and not where:
+        status = "unconfirmed"                    # a Yes/Partly with nothing exact behind it
+    return {"status": status, "where": where, "tests": [w for w in where if "test" in w.lower()],
+            "unconfirmed": list(dict.fromkeys(unconfirmed))[:12], "notes": text.strip()[:2000]}
 
 
 def status_of(text: str) -> str:

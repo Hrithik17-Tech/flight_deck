@@ -316,10 +316,13 @@ class FlowEngine:
         for inc in self.store.incidents_list(rid, "open"):
             if inc["kind"] == "TIMEOUT" and inc["agent"] == "memory":
                 self.store.incident_update(inc["id"], status="resolved", action="the memory agent answered")
-        exists = [f for f in report["features"] if str(f.get("status", "")).lower() == "exists"]
+        # "Partly" counts like "Yes" here (the memory agent's advice): the requester decides what still changes
+        exists = [f for f in report["features"] if str(f.get("status", "")).lower() in ("exists", "partial")]
         if exists:
             opts = [{"id": str(f.get("key") or f.get("feature")), "label": str(f.get("key") or f.get("feature")),
-                     "detail": "already exists in " + ", ".join(map(str, f.get("where", [])[:3]))} for f in exists]
+                     "detail": ("already exists" if str(f.get("status")).lower() == "exists" else "partly exists")
+                               + (" in " + ", ".join(map(str, f.get("where", [])[:3])) if f.get("where") else "")}
+                    for f in exists]
             self.ask(rid, "existing", "Some of this already exists. Select the ones we should still change; the others "
                                       "are kept as they are.", opts, "MEMORY_CHECKED", multi=True)
             return
@@ -347,6 +350,33 @@ class FlowEngine:
         self.store.set_run_status(rid, "MEMORY_CHECKED", actor=actor,
                                   reason=f"existing features kept as they are: {', '.join(keep_as_is) or 'none'}")
 
+    def on_memory_reindexed(self, body: dict) -> dict:
+        """The memory agent re-indexed a project ({"project", "branch", "commit", "previous_commit", "at", ...}).
+        Open requests on that project whose memory check used an older commit are marked, so people know POA's
+        "what already exists" answer may be out of date; nothing is re-run automatically."""
+        project, commit = str(body.get("project", "")), str(body.get("commit", ""))
+        if not project or not commit:
+            raise FlowError("a re-index notice needs project and commit")
+        reg, marked = cfg.projects(), []
+        for r in self.store.runs():
+            if r["status"] in ("COMPLETED", "CANCELLED", "FAILED"):
+                continue
+            s = self.p.settings(r["id"])
+            if s.get("flow") != "team":
+                continue
+            pid = (s.get("project_confirmed") or {}).get("project") or r["project_id"]
+            if ((reg.get(pid).memory_project if reg.get(pid) else "") or pid) != project:
+                continue
+            rev = str((self.p._latest_dict(r["id"], "memory_report") or {}).get("revision", ""))
+            if not rev or commit in rev:
+                continue
+            self._settings(r["id"], memory_graph_changed={"from": rev, "to": commit, "branch": body.get("branch", ""),
+                                                          "at": body.get("at", now())})
+            self.event(r["id"], f"the memory graph of {project} was updated ({rev} -> {commit}) after this request was "
+                                "checked; the 'already exists' answer may be out of date", "memory")
+            marked.append(r["id"])
+        return {"project": project, "commit": commit, "requests_marked": marked}
+
     def memory_fallback(self, rid: str, why: str) -> None:
         if self.store.run(rid)["status"] != "AWAITING_MEMORY":
             return
@@ -361,8 +391,9 @@ class FlowEngine:
             return ""
         lines = [f"Memory agent answer (revision {rep.get('revision') or 'unknown'}):"]
         for f in rep.get("features", []):
+            unc = f"; unconfirmed (check before relying on it): {', '.join(map(str, f['unconfirmed']))}" if f.get("unconfirmed") else ""
             lines.append(f"- {f.get('key') or f.get('feature')}: {f.get('status')}; where: {', '.join(map(str, f.get('where', [])))}; "
-                         f"tests: {', '.join(map(str, f.get('tests', [])))}; {f.get('notes', '')}")
+                         f"tests: {', '.join(map(str, f.get('tests', [])))}{unc}; {f.get('notes', '')}")
         return "\n".join(lines)
 
     # ------------------------------------------------------------------ stage: hand-off to the TDRF agent

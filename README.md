@@ -398,21 +398,29 @@ The memory agent is a project knowledge graph served as an MCP server
 (`https://project-memory-ten.vercel.app/mcp?project=alumni`). POA uses an adapter (`poa/flow/memory_mcp.py`; config:
 `protocol = "memory-mcp"`, the *intake* key in `MEMORY_AGENT_KEY`).
 
-1. **What exists:** once the project is confirmed, POA asks `ask_project` one question per confirmed feature, five at a
-   time, with "Yes, Partly or No first".
-   - The answers become *exists / partial / missing*, with the routes, files and graph IDs as evidence.
+1. **What exists:** once the project is confirmed, POA checks each confirmed feature, five at a time:
+   - `search` first (exact, free): no hit at all means *missing*, with no AI call;
+   - otherwise `ask_project`, with "Yes, Partly or No first" and exact routes or node IDs.
+   - The answers become *exists / partial / missing / unconfirmed*. A route counts only when its exact path or node
+     ID is quoted. Unsure wording ("missing in the indexed graph") is *unconfirmed*, never *missing*.
+   - A structured verdict (`verdict`, `evidence`, `missing`) is used as soon as the server sends one.
    - The graph commit (`graph_freshness`) is recorded as the report's revision. When the graph is behind the code,
      every feature says so.
-2. **Already exists:** the requester chooses which of those features should still change.
-3. **Gap analysis:** POA's gap analysis uses the answers as evidence; partial features are planned as changes.
+2. **Already exists:** the requester chooses which of the existing and partly existing features should still change.
+3. **Gap analysis:** POA's gap analysis uses the answers as evidence; unconfirmed items are marked "check before
+   relying on it".
 4. **Errors:**
    - A refused or wrong key (401/403) is not retried.
    - An unreachable server is retried by the outbox.
-   - After the retries, POA continues with its own code scan, and the plan then needs a person's approval.
-5. **Limits:**
-   - Each key reads one project, so POA chooses the project from its register (`memory_project` there).
+   - When the daily AI budget is used up, features are marked *unknown*.
+   - When nothing can be answered, POA continues with its own code scan, and the plan then needs a person's approval.
+5. **Re-index messages:** the memory agent's message (`project`, `commit`, …) at `/api/flow/messages`, sent with its
+   own POA token, marks open requests that were checked on an older commit. Nothing is re-run automatically.
+6. **Limits:**
+   - POA picks the project from its register (`memory_project` there) and sends it with every call.
    - POA checks at most 15 features (`POA_MEMORY_MAX_FEATURES`) within 200 s (`POA_MEMORY_BUDGET_S`).
 
+Requests to the memory agent's owner: `docs/contracts/memory-agent-requests.md`.
 Questions for the memory agent's owner: `docs/contracts/memory-agent-questions.md`.
 
 ### The Jira agent (Dhruv Patel)

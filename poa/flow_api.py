@@ -70,6 +70,15 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
                 raise HTTPException(404, str(e))
             maybe_tick()
             return out
+        if (body.get("source") == "project-memory" or body.get("type") == "memory.reindexed"
+                or (via == "memory" and "commit" in body and "schema" not in body)):
+            # the memory agent's re-index notice (its own format)
+            if a is not None and via != "memory":
+                raise HTTPException(403, "re-index notices need the memory agent's own token")
+            try:
+                return p.flow.on_memory_reindexed(body)
+            except FlowError as e:
+                raise HTTPException(422, str(e))
         rid = str(body.get("request_id", ""))
         try:
             p.store.run(rid)

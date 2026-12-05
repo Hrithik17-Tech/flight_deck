@@ -12,7 +12,7 @@ against the live server on 4 Dec 2026:
 | Step | POA does |
 |---|---|
 | Freshness | Calls `graph_freshness` once per request and records the indexed commit with the answers. If `current` is false, every feature is marked "graph is behind". |
-| What exists | Calls `ask_project` once per confirmed feature, 5 at a time, with `style: "short"`. `task` is `<TDRF or run id>/<feature key>`. The question asks for "Yes, Partly or No first", then the screens, APIs, tables and tests that exist and what is missing. |
+| What exists | Calls `search` first (free); no hit at all means *missing*. Otherwise calls `ask_project`, 5 features at a time, with `style: "short"`. `task` is `<TDRF or run id>/<feature key>`. The question asks for "Yes, Partly or No first", then the screens, APIs, tables and tests that exist and what is missing. |
 | Reading the answer | The first word becomes *exists*, *partial* or *missing*. Routes, `file:line` references and graph IDs in the text are kept as evidence. |
 | Project list | POA does not ask the server which project a request is about, because each key reads one project. POA picks the project from its own register. |
 
@@ -36,3 +36,14 @@ In the live test, three features took 16.5 s in total, between 4 and 16 s each.
    - Your agent would get its own POA token for this.
 6. **Logging.** Every call carries `task` (the TDRF or run id). Can you see POA's calls in your logs by that id? POA can
    send another field if that helps.
+
+## Your answers (4 Dec 2026) and what POA changed
+
+| # | Your answer | POA now |
+|---|---|---|
+| 1 | Different answers are expected; a structured verdict is planned. Until then, treat "Partly" like "Yes". | "Partly" is asked about like "Yes" ("partly exists"). POA already reads `{"verdict", "evidence", "missing", "graph_commit"}`, as JSON or under `result`, as soon as `ask_project` returns it. |
+| 2 | No rate limit; use `search` first; about 50 s per call; daily AI budget. | `search` runs first with the feature's title and search terms. No hit at all means *missing*, with no AI call. Otherwise `ask_project`, 5 at a time. When the budget runs out, the features are marked *unknown*; if none can be answered, POA uses its own scan and the plan needs a person's approval. |
+| 3 | One key can read several projects; `project` per call. | Every call sends `project` from POA's project register (`memory_project`). |
+| 4 | Count a route only with its exact path or node ID; unsure wording is *unconfirmed*. | Routes in sentences such as "missing in the indexed graph" are listed as *unconfirmed*, never *missing*. A Yes/Partly with no exact evidence becomes *unconfirmed*. Unconfirmed items reach the gap analysis marked "check before relying on it". |
+| 5 | Re-index messages are planned; you need the format and a token. | POA accepts your proposed body as it is (details in `memory-agent-requests.md`). Open requests on that project that were checked on an older commit are marked, with a note on the request. |
+| 6 | Every call is logged with `task`. | POA keeps `<TDRF or run id>/<feature key>`. |
