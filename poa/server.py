@@ -197,9 +197,12 @@ _current_user: contextvars.ContextVar[str | None] = contextvars.ContextVar("poa_
 
 
 def _users() -> dict[str, str]:
-    """POA_DASHBOARD_USERS="alice:token1,bob:token2" -> {name: token}. Empty = no login (localhost use)."""
+    """POA_DASHBOARD_USERS="alice:token1,bob:token2" -> {name: token}. Empty = no login (localhost use).
+    POA_DASHBOARD_USERS_EXTRA has the same shape and adds users without touching the main list (for example a
+    temporary test login): the main list is a write-only secret, so editing it means retyping every user."""
     out = {}
-    for pair in os.environ.get("POA_DASHBOARD_USERS", "").split(","):
+    raw = ",".join(os.environ.get(k, "") for k in ("POA_DASHBOARD_USERS_EXTRA", "POA_DASHBOARD_USERS"))
+    for pair in raw.split(","):
         if ":" in pair:
             name, token = pair.split(":", 1)
             if name.strip() and token.strip():
