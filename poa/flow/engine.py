@@ -46,6 +46,7 @@ class FlowEngine:
         self.arch_http = None                    # httpx.Client for the Architecture Agent (tests inject a mock)
         self.jira_http = None                    # httpx.Client for the Jira agent (tests inject a mock)
         self.memory_http = None                  # httpx.Client for the memory agent's MCP server (tests inject a mock)
+        self.jira_read_http = None               # httpx.Client for read-only Jira status tracking (tests inject a mock)
         from .monitor import Monitor
         from .resolver import Resolver
         self.monitor, self.resolver = Monitor(self), Resolver(self)
@@ -275,7 +276,8 @@ class FlowEngine:
         reg = cfg.projects().get(pid)
         self._settings(rid, project_confirmed={"project": pid, "how": how, "at": now(),
                                                "repos": reg.repos if reg else [], "product_owner": reg.product_owner if reg else "",
-                                               "manager": reg.manager if reg else "", "jira_key": reg.jira_key if reg else ""})
+                                               "manager": reg.manager if reg else "", "jira_key": reg.jira_key if reg else "",
+                                               "jira_confirmer": reg.jira_confirmer if reg else ""})
         self.store.set_run_status(rid, "PROJECT_CONFIRMED", actor=actor, reason=f"project {pid} ({how})")
 
     # ------------------------------------------------------------------ stage: memory
@@ -637,12 +639,18 @@ class FlowEngine:
             if any(x["kind"] == "jira_confirm" and x["meta"].get("turn") == p.get("turns") for x in self.asks(rid)):
                 return                                                   # already asked for this turn
             proj = s.get("project_confirmed") or {}
-            who = proj.get("product_owner") or s.get("requester") or "the product owner"
+            reg = cfg.projects().get(proj.get("project", ""))
+            # who confirms tickets is not settled on the Jira side yet: set per project (jira_confirmer), never assumed
+            who = ((reg.jira_confirmer if reg else "") or proj.get("jira_confirmer") or proj.get("product_owner")
+                   or s.get("requester") or "the product owner")
             done = ", ".join(c["key"] for c in p.get("created", []) if c.get("key"))
-            self.ask(rid, "jira_confirm", "The Jira agent asks: " + p.get("last_agent", "")[-1500:],
-                     [{"id": "yes", "label": "Yes, create it"}, {"id": "no", "label": "No, skip it"}],
+            waiting = p.get("waiting_for") or "confirmation"
+            opts = ([{"id": "yes", "label": "Yes, create it"}, {"id": "no", "label": "No, skip it"}]
+                    if waiting == "confirmation" else [])                # project / clarification: the person writes it
+            self.ask(rid, "jira_confirm", "The Jira agent asks: " + p.get("last_agent", "")[-1500:], opts,
                      "", allow_text=True, blocking=False,
-                     meta={"for": who, "chat_id": p["chat_id"], "turn": p.get("turns", 0), "created_so_far": done})
+                     meta={"for": who, "chat_id": p["chat_id"], "turn": p.get("turns", 0), "created_so_far": done,
+                           "waiting_for": waiting, "ticket_preview": p.get("ticket_preview")})
             return
         if p.get("created"):
             keys = [c["key"] for c in p["created"] if c.get("key")]
@@ -674,25 +682,81 @@ class FlowEngine:
                             "check the ticket links, then answer again")
         self.event(rid, f"{actor} answered the Jira agent: {reply[:200]}", actor)
 
-    def poll_jira(self) -> int:
+    def on_jira_notification(self, body: dict) -> dict:
+        """The Jira agent's push after a turn ({poa_session, jira_session, waiting_for, ticket_preview, reply}). Only a
+        wake-up: POA reads the chat itself (GET /api/sessions/{id}) and never acts on the push's content."""
+        poa_session, chat = str(body.get("poa_session", "")), str(body.get("jira_session", ""))
+        rid = ""
+        for r in self.store.runs():
+            j = self.p.settings(r["id"]).get("jira") or {}
+            if (chat and j.get("chat_id") == chat) or (poa_session and r["id"] == poa_session):
+                rid = r["id"]
+                break
+        if not rid:
+            raise FlowError(f"no request for Jira session {chat or poa_session or '?'}")
+        j = self._settings(rid).get("jira") or {}
+        self._settings(rid, jira={**j, "notified": True, **({"chat_id": chat} if chat and not j.get("chat_id") else {})})
+        self.event(rid, f"Jira agent: a new turn ({body.get('waiting_for') or 'nothing asked'})", "jira")
+        return {"request_id": rid, "messages": self.poll_jira(only=rid, now_=True)}
+
+    def poll_jira(self, only: str = "", now_: bool = False) -> int:
         a = self.agents["jira"]
         if not (a.connected and a.protocol == "jira-api"):
             return 0
-        from .jira_agent import POLL_SECONDS, JiraAgentAPI
+        from .jira_agent import POLL_SECONDS, PUSH_POLL_SECONDS, JiraAgentAPI
         api, n = JiraAgentAPI(a, self.jira_http), 0
-        for r in self.store.runs():
+        for r in ([self.store.run(only)] if only else self.store.runs()):
             if r["status"] != "HANDED_OFF":
                 continue
             s = self.p.settings(r["id"])
             j = s.get("jira") or {}
             if s.get("flow") != "team" or not j.get("chat_id") or j.get("done"):
                 continue
-            if self.clock() - j.get("polled_at", 0) < POLL_SECONDS:
+            every = PUSH_POLL_SECONDS if j.get("notified") else POLL_SECONDS
+            if not now_ and self.clock() - j.get("polled_at", 0) < every:
                 continue
             self._settings(r["id"], jira={**j, "polled_at": self.clock()})
             m = api.poll(r["id"], j["chat_id"])
             if m and m["payload"].get("turns", 0) != j.get("turns"):
                 self.receive(m, via="jira")
+                n += 1
+        return n
+
+    def read_jira_statuses(self, only: str = "", now_: bool = False) -> int:
+        """Read-only: follow the status of the tickets the Jira agent created (poa/flow/jira_status.py). POA never
+        writes to Jira; a change is recorded on the request, and nothing in the pipeline moves because of it."""
+        from . import jira_status
+        if not jira_status.configured():
+            return 0
+        reader, n = jira_status.JiraReader(self.jira_read_http), 0
+        for r in ([self.store.run(only)] if only else self.store.runs()):
+            if r["status"] not in ("HANDED_OFF", "COMPLETED"):
+                continue
+            s = self.p.settings(r["id"])
+            keys = [c.get("key") for c in (s.get("jira") or {}).get("created") or [] if c.get("key")]
+            old = s.get("jira_status") or {}
+            if s.get("flow") != "team" or not keys:
+                continue
+            if r["status"] == "COMPLETED" and old.get("_final"):
+                continue
+            if not now_ and self.clock() - old.get("_read_at", 0) < jira_status.every_seconds():
+                continue
+            try:
+                got = reader.statuses(keys)
+            except Exception as e:  # noqa: BLE001 - status tracking is advisory
+                self._settings(r["id"], jira_status={**old, "_read_at": self.clock(), "_error": f"{type(e).__name__}: {e}"[:200]})
+                continue
+            changes = [f"{k}: {(old.get(k) or {}).get('status') or 'new'} -> {v['status']}"
+                       for k, v in got.items() if (old.get(k) or {}).get("status") != v["status"]]
+            new = {**{k: v for k, v in old.items() if not k.startswith("_")}, **got, "_read_at": self.clock(), "_error": "",
+                   "_final": r["status"] == "COMPLETED"}
+            missing = [k for k in keys if k not in got]
+            if missing:
+                new["_missing"] = missing
+            self._settings(r["id"], jira_status=new)
+            if changes:
+                done = sum(1 for k in keys if (got.get(k) or old.get(k) or {}).get("category") == "done")
+                self.event(r["id"], f"Jira (read only): {'; '.join(changes)[:400]} · {done} of {len(keys)} done", "jira")
                 n += 1
         return n
 
@@ -904,7 +968,7 @@ class FlowEngine:
     def tick(self) -> dict:
         """Send what is due, run the monitor, let the resolver act. Idempotent; call it as often as you like."""
         sent = self.dispatch()
-        for poll in (self.poll_architecture, self.poll_jira):
+        for poll in (self.poll_architecture, self.poll_jira, self.read_jira_statuses):
             try:
                 poll()
             except Exception as e:  # noqa: BLE001 - one agent's outage never stops the monitor
@@ -956,7 +1020,9 @@ class FlowEngine:
                                                 "status", "attempts", "last_error", "created_at")} for m in self.store.msg_list(rid)],
                 "incidents": self.store.incidents_list(rid), "locks": self.store.locks_of(rid),
                 "architecture": {k: (s.get("arch") or {}).get(k) for k in ("session_id", "status", "links", "approved", "request_id")},
-                "jira": {k: (s.get("jira") or {}).get(k) for k in ("chat_id", "title", "tickets", "created", "done")}}
+                "jira": {**{k: (s.get("jira") or {}).get(k) for k in ("chat_id", "title", "tickets", "created", "done")},
+                         "status": {k: v for k, v in (s.get("jira_status") or {}).items() if not k.startswith("_")},
+                         "status_error": (s.get("jira_status") or {}).get("_error", "")}}
 
 
 def parse_choices(text: str, a: dict) -> list[str] | None:

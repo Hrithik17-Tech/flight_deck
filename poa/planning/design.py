@@ -73,10 +73,16 @@ def design_plan_issues(draft: PlanDraft, reqs: RequirementSet, mode: str) -> lis
                                           message=f"{d.key} (design) depends on {waits} ({', '.join(by_key[x].type.value for x in waits)}); "
                                                   "a design must not wait for build/architecture work — remove those dependencies"))
     for t in ui_tasks(draft):                            # build tasks are routed to builders, never to the design agent
-        if any(c.startswith("design.") for c in t.required_capabilities):
-            issues.append(ValidationIssue(severity=Severity.ERROR, code="BUILD_TASK_WITH_DESIGN_CAPABILITY", subject=t.key,
-                                          message=f"{t.key} builds UI but requires {t.required_capabilities}; use ui.* "
-                                                  "capabilities (design.* belongs to UI_DESIGN tasks only)"))
+        caps = list(t.required_capabilities)
+        if any(c.startswith("design.") for c in caps):
+            # repaired in place (seen live: the planner adds design.ux_workflow to a UI build task, which used to stop
+            # the whole request at PLAN_INVALID): keep the ui.* capabilities, drop design.*, fall back to ui.web
+            kept = [c for c in caps if not c.startswith("design.")]
+            t.required_capabilities[:] = kept if any(c.startswith("ui.") for c in kept) else [*kept, "ui.web"]
+            issues.append(ValidationIssue(severity=Severity.WARNING, code="BUILD_TASK_WITH_DESIGN_CAPABILITY", subject=t.key,
+                                          message=f"{t.key} builds UI but required {caps} (design.* belongs to UI_DESIGN "
+                                                  "tasks only)",
+                                          action_taken=f"capabilities set to {list(t.required_capabilities)}"))
     for d in designs:                                    # a design that depends on the UI it is supposed to shape
         built_first = [a for a in _ancestors(draft, d.key) if a in by_key and by_key[a] in ui_tasks(draft)
                        and set(by_key[a].requirement_keys) & set(d.requirement_keys)]

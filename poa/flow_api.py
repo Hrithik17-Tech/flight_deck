@@ -79,6 +79,16 @@ def register(app: FastAPI, p, actor, guard, kick, users: dict, serverless: bool,
                 return p.flow.on_memory_reindexed(body)
             except FlowError as e:
                 raise HTTPException(422, str(e))
+        if "jira_session" in body and "schema" not in body:
+            # the Jira agent's push after a turn (its own format): only a wake-up, POA re-reads the chat itself
+            if a is not None and via != "jira":
+                raise HTTPException(403, "Jira pushes need the Jira agent's own token")
+            try:
+                out = p.flow.on_jira_notification(body)
+            except FlowError as e:
+                raise HTTPException(404, str(e))
+            maybe_tick()
+            return out
         missing = [k for k in ("request_id", "from", "to", "type") if not body.get(k)]
         if missing:
             raise HTTPException(422, f"not a poa.msg/v1 message: missing {', '.join(missing)}")

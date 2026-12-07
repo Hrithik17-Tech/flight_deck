@@ -67,3 +67,6 @@
 @media (max-width: 1100px) { .lane { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tf-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .lane { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tf-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ask-opts { grid-template-columns: minmax(0, 1fr); } }
+
+/* the Jira agent's proposed ticket (ticket_preview) */
+.ticket-card { border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 8px; padding: .5rem .75rem; margin: .25rem 0 .5rem; }

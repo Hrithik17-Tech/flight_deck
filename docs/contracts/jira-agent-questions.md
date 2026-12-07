@@ -32,3 +32,19 @@ document. A probe of the live service (4 Dec 2026) matched the document:
 5. **Two messages at once.** POA sends at most one answer per chat at a time. If someone answers in your UI at the same
    moment, the two could collide. Does the agent reject the second message, or should POA lock on its side?
 6. **Key for POA.** POA needs its own `JIRA_AGENT_API_KEY`.
+
+## Answers (Dhruv, 5 Dec 2026) and what POA did
+
+| # | Answer | POA now |
+|---|---|---|
+| 1 | Not decided yet; don't hardcode it. | The person is configurable per project (`jira_confirmer` in the project register, or in the team agent's settings). Until it is set, POA falls back to the product owner, then the requester. |
+| 2 | `waiting_for` and `ticket_preview` are in the chat response. | POA reads `waiting_for` (`confirmation`, `project`, `clarification`, `null`) and shows `ticket_preview` as a card. Yes/no buttons only appear for `confirmation`; a `project` or `clarification` question takes free text. `null` means finished. The text check is kept only for older responses. |
+| 3 | Only MOB, EXAM and NOTES are confirmed. Don't build against KAN or SAM1. | The project register uses only the confirmed keys. |
+| 4 | Push is built. Start a session with `poa_session`. The push body is `{poa_session, jira_session, waiting_for, ticket_preview, reply}`. | POA sends `poa_session` (the request id) when it starts a session. `POST /api/flow/messages` accepts the push and needs the `jira` POA token (403 otherwise). A push is a wake-up: POA then reads the session itself. Once pushes arrive, polling drops from 60 s to 10 minutes as a fallback. **The `jira` POA token has not been issued yet.** It will be sent privately. |
+| 5 | The agent locks per session. | POA keeps sending one answer per chat at a time and does not add a second lock. |
+| 6 | A dedicated `JIRA_AGENT_API_KEY` will be sent. | Waiting for it. |
+
+**Read-only status tracking (POA side).** Every 15 minutes, POA reads the status and assignee of the tickets the agent
+created (`GET /rest/api/3/search/jql`). It shows them on the request. POA never creates, edits or moves a Jira issue.
+Only the Jira agent writes, and only after a person says yes. A read-only service account is better for this than a
+personal token.

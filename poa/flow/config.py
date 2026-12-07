@@ -69,6 +69,7 @@ class Project:
     manager: str = ""
     jira_key: str = ""
     memory_project: str = ""                 # the project name in the memory agent's graph, when it differs
+    jira_confirmer: str = ""                 # who answers the Jira agent's "create it?" (else product_owner)
 
 
 def _load(env: str, file: str, section: str) -> dict:
@@ -103,7 +104,8 @@ def team_agents() -> dict[str, TeamAgent]:
 def projects() -> dict[str, Project]:
     cfg = _load("POA_PROJECTS", "project_register.toml", "projects")
     return {pid: Project(pid, list(c.get("repos", [])), [k.lower() for k in c.get("keywords", [])],
-                         c.get("product_owner", ""), c.get("manager", ""), c.get("jira_key", ""), c.get("memory_project", ""))
+                         c.get("product_owner", ""), c.get("manager", ""), c.get("jira_key", ""), c.get("memory_project", ""),
+                         c.get("jira_confirmer", ""))
             for pid, c in cfg.items() if isinstance(c, dict)}
 
 

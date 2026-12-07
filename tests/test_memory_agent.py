@@ -162,3 +162,25 @@ def test_reindex_notice_marks_requests_checked_on_an_older_graph(tmp_path, monke
     assert p.flow.on_memory_reindexed({"project": "other", "commit": "wt-new"})["requests_marked"] == []
     with pytest.raises(FlowError):
         p.flow.on_memory_reindexed({"project": "leave-portal"})
+
+
+def test_memory_findings_are_gap_evidence_when_no_code_is_scanned(tmp_path, monkeypatch):
+    """Live test of 7 Dec 2026: with no code to scan (always so on serverless) the gap analysis was told 'NEW PROJECT'
+    and classified everything NEW, although the memory agent had reported the feature as partly built."""
+    mem = MockMemory({"R-003": "Partly. `POST /api/v1/leave/half-day` exists in leave-api/app/routes/leave.py:42; "
+                               "no screen uses it."})
+    p, clock, team = setup(tmp_path, monkeypatch, mem)
+    rid = to_memory(p)
+    a = p.flow.open_ask(rid)
+    assert a["kind"] == "existing"
+    p.flow.answer(rid, a["id"], ["R-003"], "", "priya")                      # still change it
+    p.advance(rid)
+    gap = p._latest_dict(rid, "gap")
+    mev = [e for e in gap["evidence"] if e["id"].startswith("M-")]
+    assert {e["name"] for e in mev} == {"POST /api/v1/leave/half-day", "leave-api/app/routes/leave.py:42"}
+    assert any(e["kind"] == "ROUTE" for e in mev) and gap["profile"]["mode"] == "existing"
+    assert gap["profile"]["revision"] == "memory:wt-abc123"
+    assert not [i for i in gap["issues"] if i["code"] == "NOT_NEW_IN_NEW_PROJECT"]
+    calls = [c for c in p.store.llm_calls(rid) if "gap" in c.get("purpose", "")] if hasattr(p.store, "llm_calls") else []
+    for c in calls:
+        assert "This is a NEW PROJECT" not in str(c.get("request") or c.get("user") or "")

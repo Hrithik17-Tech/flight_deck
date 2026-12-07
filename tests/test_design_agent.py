@@ -209,6 +209,12 @@ def test_designs_start_immediately_and_builders_never_need_design_capabilities()
     ok = _draft([_design("T-01", ["R-001"]), _ui("T-02", ["R-001"], deps=["T-01"])])
     assert not [i for i in design_plan_issues(ok, reqs, "required") if i.severity.value == "ERROR"]
     wrong_caps = {**_ui("T-02", ["R-001"], deps=["T-01"]), "required_capabilities": ["design.ui"]}
-    codes = [i.code for i in design_plan_issues(_draft([_design("T-01", ["R-001"]), wrong_caps]), reqs, "required")]
-    assert "BUILD_TASK_WITH_DESIGN_CAPABILITY" in codes
+    d = _draft([_design("T-01", ["R-001"]), wrong_caps])
+    found = {i.code: i for i in design_plan_issues(d, reqs, "required")}
+    assert found["BUILD_TASK_WITH_DESIGN_CAPABILITY"].severity.value == "WARNING"     # repaired, not PLAN_INVALID
+    assert d.tasks[1].required_capabilities == ["ui.web"]
+    live = {**_ui("T-02", ["R-001"], deps=["T-01"]), "required_capabilities": ["ui.web", "ui.react", "design.ux_workflow"]}
+    d = _draft([_design("T-01", ["R-001"]), live])                     # the case seen on the live site
+    assert not [i for i in design_plan_issues(d, reqs, "required") if i.severity.value == "ERROR"]
+    assert d.tasks[1].required_capabilities == ["ui.web", "ui.react"]
     assert "ONE UI_DESIGN task per screen" in planner_design_rules("required")

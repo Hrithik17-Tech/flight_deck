@@ -6,11 +6,19 @@ ticket; that confirmation is enforced in its code and POA must never automate it
   handoff ARCH_APPROVED   POST /api/sessions {architecture_session, project_key}: the agent fetches the hand-off from
                           the Architecture Agent itself. The same session + project again returns the same chat, so a
                           retry never creates duplicate tickets. Without an architecture session, POA sends `message`.
-  each agent question     becomes a question in POA for the project's product owner (else the requester); the person's
-                          own words are sent back with POST /api/sessions/{id}/message
+  each agent question     becomes a question in POA for the project's ticket confirmer (register: jira_confirmer, else
+                          product_owner, else the requester; who it should be is not settled yet on the Jira side, so it
+                          is set per project); the person's own words go back with POST /api/sessions/{id}/message
   answered elsewhere      someone answering in the Jira agent's own UI is picked up by polling GET /api/sessions/{id}
-  finished                no open question left: the created tickets (from the agent's audit hook, `created`) are recorded
-                          as JIRA_CREATED and handed to the Git agent
+  finished                waiting_for is null: the created tickets (`created`) are recorded as JIRA_CREATED and handed to
+                          the Git agent
+
+State (Jira-agent answers, 5 Dec 2026): every session response carries `waiting_for` ("confirmation" | "project" |
+"clarification" | null) and `ticket_preview` ({project_key, summary, issue_type} | null), from the agent's own
+report_state tool. POA uses them; the text check (QUESTION) is only for responses without `waiting_for`.
+Push: sessions started with `poa_session` are reported after every turn to POA's /api/flow/messages
+({poa_session, jira_session, waiting_for, ticket_preview, reply}); POA treats that as "poll this chat now" and then
+polls only every PUSH_POLL_SECONDS as a safety net. Two answers at once are serialised by the agent's per-session lock.
 
 Auth: Bearer key from the variable named in token_env (JIRA_AGENT_API_KEY). Never logged.
 """
@@ -25,6 +33,7 @@ from .transport import Delivery
 
 PROTOCOL = "jira-api"
 POLL_SECONDS = 60
+PUSH_POLL_SECONDS = 600        # once the agent pushes turns to POA: a slow safety net (pushes are best-effort)
 TIMEOUT = 280
 QUESTION = re.compile(r"\(yes\s*/\s*no\)|\byes\s*/\s*no\b|shall i create|should i create|create (it|this|them)\?|"
                       r"which (jira )?project|\?\s*$", re.I)
@@ -53,8 +62,10 @@ class JiraAgentAPI:
                 else:
                     body["message"] = start_message(p)
                 key = (p.get("project") or {}).get("jira_key")
-                if key:
+                if key:                            # only a key from POA's register; never a guessed one
                     body["project_key"] = key
+                if rid:
+                    body["poa_session"] = rid      # tags the chat as POA's: the agent pushes each turn to POA
                 r = self._call("POST", "/api/sessions", body)
             elif t == "answer" and p.get("chat_id"):
                 r = self._call("POST", f"/api/sessions/{p['chat_id']}/message", {"text": p["text"]})
@@ -100,12 +111,21 @@ def chat_message(rid: str, chat: dict, agent, reply_to: str = "") -> dict:
     created = [{"key": c.get("key"), "summary": c.get("summary", ""), "project": c.get("project", ""),
                 "url": f"{site.rstrip('/')}/browse/{c.get('key')}" if site and c.get("key") else ""}
                for c in chat.get("created") or [] if isinstance(c, dict)]
-    asking = bool(last) and bool(QUESTION.search(last[-600:]))
+    structured = "waiting_for" in chat
+    waiting = chat.get("waiting_for") if structured else ("confirmation" if last and QUESTION.search(last[-600:]) else None)
+    asking = bool(waiting)
+    preview = chat.get("ticket_preview") if isinstance(chat.get("ticket_preview"), dict) else None
     return {"schema": "poa.msg/v1", "message_id": new_id(), "request_id": rid, "from": "jira", "to": "poa", "type": "status",
             "stage": "", "seq": 0, "reply_to": reply_to, "sent_at": now_iso(),
             "idempotency_key": key_for("jira-chat", chat.get("id"), chat.get("updated_at"), len(transcript)),
             "payload": {"chat_id": chat.get("id", ""), "title": chat.get("title", ""), "turns": len(transcript),
                         "updated_at": chat.get("updated_at", ""), "tickets": (chat.get("source") or {}).get("tickets"),
                         "created": created, "last_agent": last[-4000:], "asking": asking, "existing": bool(chat.get("existing")),
-                        "state": "waiting for a person to confirm a ticket" if asking else "finished",
-                        "message": f"{len(created)} ticket(s) created" + (" · waiting for a person's yes/no" if asking else "")}}
+                        "waiting_for": waiting, "ticket_preview": preview, "structured": structured,
+                        "state": WAITING_TEXT.get(waiting or "", "finished"),
+                        "message": f"{len(created)} ticket(s) created" + (f" · {WAITING_TEXT.get(waiting, waiting)}" if asking else "")}}
+
+
+WAITING_TEXT = {"confirmation": "waiting for a person to confirm a ticket",
+                "project": "waiting for a person to name the Jira project",
+                "clarification": "waiting for a person to clarify something"}

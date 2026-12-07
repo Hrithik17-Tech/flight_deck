@@ -613,6 +613,19 @@ class Pipeline(ExecutionMixin):
                 by_req[r.key].append(seen[key].model_copy(update={"matched_terms": matched}))  # per-requirement terms
                 if score >= STRONG_MATCH:
                     strong.setdefault(r.key, []).append(seen[key].id)
+        # The memory agent's graph is evidence too. Without it, a project POA cannot scan (always the case on
+        # serverless) looked "new", and the gap analysis was told there is no existing code even when the memory agent
+        # had just reported the feature as partly built (live test, 7 Dec 2026).
+        mem_ev = self._memory_evidence(rid, len(evidence))
+        for rk, items in mem_ev.items():
+            evidence.extend(items)
+            by_req.setdefault(rk, []).extend(items)
+        if index is None and mem_ev:
+            rep = self._latest_dict(rid, "memory_report") or {}
+            profile = profile.model_copy(update={
+                "mode": "existing", "revision": f"memory:{rep.get('revision') or 'unknown'}",
+                "warnings": [*profile.warnings, "no code was scanned: the evidence comes from the memory agent's project "
+                                                "graph (routes and files it named), not from reading the code"]})
         from .intel.codecommit import repo_context
         ctx_path, ctx_text = repo_context(root)
         mem = self.flow.memory_context(rid)
@@ -627,7 +640,7 @@ class Pipeline(ExecutionMixin):
                                  user=prompts.gap_user(reqs, profile, by_req, repo_context=ctx_text, context_path=ctx_path),
                                  output=GapAnalysis)
         analysis, issues = validate_gap(analysis, [r.key for r in reqs.analysis.requirements], evidence, index,
-                                        strong, new_project=index is None)
+                                        strong, new_project=index is None and not mem_ev)
         version = self.store.next_version(rid, "gap")
         self.store.put(rid, "gap", GapReport(run_id=rid, version=version, requirement_set_version=reqs.version,
                                              profile=profile, evidence=evidence, searches=searches,
@@ -917,6 +930,32 @@ class Pipeline(ExecutionMixin):
         if status not in allowed:
             raise WorkflowError(f"run {rid} is {status}; this action needs one of {sorted(allowed)}")
         return status
+
+    def _memory_evidence(self, rid: str, start: int) -> dict[str, list[Evidence]]:
+        """Evidence items from the memory agent's answer: only features it found (exists / partial), and only the
+        exact routes, files and graph IDs it named. "Unconfirmed" and "missing" give no evidence."""
+        import re as _re
+        from .contracts.project import EvidenceKind
+        if self.settings(rid).get("project_new"):
+            return {}
+        rep = self._latest_dict(rid, "memory_report") or {}
+        out: dict[str, list[Evidence]] = {}
+        n = start
+        for f in rep.get("features", []):
+            if str(f.get("status", "")).lower() not in ("exists", "partial"):
+                continue
+            key = str(f.get("key") or "")
+            for w in [str(x) for x in f.get("where", [])][:6]:
+                n += 1
+                route = _re.match(r"^(GET|POST|PUT|PATCH|DELETE|PAGE) ", w)
+                m = _re.match(r"^(.+?):(\d+)$", w) if not route else None
+                kind = (EvidenceKind.ROUTE if route else EvidenceKind.TEST if "test" in w.lower()
+                        else EvidenceKind.FILE if m or "/" in w else EvidenceKind.SYMBOL)
+                out.setdefault(key, []).append(Evidence(
+                    id=f"M-{n:03d}", kind=kind, path=(m.group(1) if m else w), line=int(m.group(2)) if m else 0,
+                    name=w, excerpt=f"memory agent ({f.get('status')}): {str(f.get('notes', ''))[:400]}",
+                    revision=str(rep.get("revision") or ""), matched_terms=[f"memory agent: {f.get('status')}"]))
+        return out
 
     def _knowledge_for(self, rid: str, text: str) -> list[dict]:
         return self.knowledge.relevant(self.store.run(rid)["project_id"], text) if self.knowledge else []
