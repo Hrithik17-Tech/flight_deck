@@ -47,3 +47,11 @@ Your notification token is the one we sent you separately. Please store it as a 
 If the approval call times out or returns a 5xx, POA sends **the same decision** to `POST /api/session/{id}/approval`
 again. Please confirm that recording the same decision twice is harmless: no duplicate log entry, and the gate stays
 the same.
+
+## Answers (Raj Shrivastav, 7 Dec 2026)
+
+| Request | Answer | POA now |
+|---|---|---|
+| 1. API key | Sent privately. It can start and read runs, record approvals and send messages, but cannot change model settings (403). | Stored as the Vercel secret `ARCH_AGENT_API_KEY`. Checked: the API accepts it (404 for an unknown session) and rejects calls without it (401). |
+| 2. Notifications | On. Events `architecture.status_changed` (a revised document carries `document_version`) and `architecture.approval_recorded`, in the agent's own format. POA's token is stored as a secret on their side. | Handled as wake-ups: POA reads the run itself. POA accepts only `Authorization: Bearer <token>` (no `X-API-Key`, no cookie). A missing or wrong token gets `401 {"detail":"login required"}`. |
+| 3. Approval retries | Harmless. Sending the same decision, approver, role and comment again for the same document version changes nothing, and the response has `"unchanged": true`. A different comment, or the same decision on a newer version, is a new decision. | POA resends a decision only after a timeout, with the same text, so a retry can never record a second decision. |
