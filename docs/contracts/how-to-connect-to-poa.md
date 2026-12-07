@@ -166,6 +166,7 @@ one task.
 | `retry` | Try the last failed step again. |
 | `cancel` | Stop and clean up: the request was cancelled. No more messages about it are needed. |
 | `change` | The scope changed: read `reason`, then send a `status` with what you will do. |
+| `unblocked` | TDRF agent only. Code this request was waiting for is free now: the older request was delivered or cancelled. `freed_by` lists those requests, `still_blocked_by` any that still hold code, `code_areas` what is now locked for this request. Tasks whose `blocked_by_requests` are all in `freed_by` may start. |
 
 Answer every command with `2xx`.
 
@@ -189,7 +190,9 @@ and a person decides.
 
 **Code locks:** in the hand-off to the TDRF agent, each task lists `code_areas`. A task also lists
 `blocked_by_requests` when an older request is already changing the same code. Please do not start a blocked task
-before that request is finished; POA shows the block to people.
+before that request is finished. POA shows the block on the request ("Waiting on"). When the older request is
+delivered or cancelled, POA locks the code for the waiting request and sends the TDRF agent an `unblocked` command
+(section 7).
 
 ## 9. What POA sends the TDRF and Git agents
 

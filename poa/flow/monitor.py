@@ -77,6 +77,7 @@ class Monitor:
         if stage == "DELIVERED":
             self.store.locks_release(rid)
             self.store.set_run_status(rid, "COMPLETED", actor=msg.sender, reason="delivered to the requester by the handoff agent")
+            self.e.free_code_waits()                             # requests waiting on this one take the code now
 
     # ------------------------------------------------------------------ periodic checks
     def check_all(self) -> int:

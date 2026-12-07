@@ -327,6 +327,17 @@ def test_no_owner_raises_assignment_and_shared_code_waits(tmp_path, monkeypatch)
     h = [w for w in team.sent if w["type"] == "handoff"][-1]
     assert any(first in t["blocked_by_requests"] for t in h["payload"]["tasks"])           # waits for the first request
     assert third != first
+    # the wait is visible on the request, and ends when the first request is cancelled: the code moves to the third
+    assert p.flow.timeline(third)["blocked_by"] == [first]
+    assert any(f"waits on {first}" in e["reason"] for e in p.store.events(third))
+    held_before = set(p.store.locks_of(third))
+    p.cancel_run(first, "priya", "no longer needed")
+    assert p.flow.timeline(third)["blocked_by"] == []
+    assert set(p.store.locks_of(third)) > held_before and not p.store.locks_of(first)
+    told = [w for w in team.sent if w["type"] == "command" and w["payload"]["action"] == "unblocked"]
+    assert told and told[-1]["request_id"] == third and told[-1]["payload"]["freed_by"] == [first]
+    p.flow.tick()                                              # once: no repeat on later ticks
+    assert len([w for w in team.sent if w["type"] == "command" and w["payload"]["action"] == "unblocked"]) == len(told)
 
 
 def test_parse_choices_and_cycle_finder():

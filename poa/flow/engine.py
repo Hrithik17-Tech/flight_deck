@@ -446,7 +446,14 @@ class FlowEngine:
             "links": {"architecture_brief": f"/api/runs/{rid}/handoff/architecture.md", "readback": f"/api/runs/{rid}/handoff/readback.md",
                       "report": f"/api/runs/{rid}/report"}}
         msg = self.build(rid, "tdrf", "handoff", "PLANNED", payload, key_parts=("handoff", plan.version))
-        self._settings(rid, pipeline_stage="PLANNED", stage_times={"PLANNED": self.clock()})
+        blockers = sorted({b for t in tasks for b in t["blocked_by_requests"]})
+        self._settings(rid, pipeline_stage="PLANNED", stage_times={"PLANNED": self.clock()},
+                       code_areas=sorted({a for t in tasks for a in t["code_areas"]}), blocked_by=blockers)
+        if blockers:
+            shared = sorted({a for t in tasks if t["blocked_by_requests"] for a in t["code_areas"]})
+            self.event(rid, f"waits on {', '.join(blockers)}: {len(shared)} code area(s) are locked by that request "
+                            f"({', '.join(shared[:5])}{' …' if len(shared) > 5 else ''}); the tasks on them wait until it "
+                            "is delivered or cancelled")
         self.store.set_run_status(rid, "HANDED_OFF", reason=f"plan v{plan.version} handed to the TDRF agent: {len(tasks)} task(s)")
         self._queue(msg)
         self.dispatch(rid)
@@ -974,11 +981,36 @@ class FlowEngine:
             except Exception as e:  # noqa: BLE001 - one agent's outage never stops the monitor
                 import logging
                 logging.getLogger("poa.flow").warning("%s failed: %s", poll.__name__, e)
+        self.free_code_waits()
         raised = self.monitor.check_all()
         handled = self.resolver.handle_open()
         if self._broadcast_cancellations():
             sent += self.dispatch()                              # cancellations go out now, not on the next tick
         return {"sent": sent, "raised": raised, "handled": handled}
+
+    def free_code_waits(self) -> int:
+        """Requests that were handed off while another request held some of their code: claim the areas that are free
+        now (the holder was delivered or cancelled), record it, and tell the TDRF agent which tasks may start."""
+        n = 0
+        for r in self.store.runs():
+            if r["status"] != "HANDED_OFF":
+                continue
+            s = self.p.settings(r["id"])
+            if s.get("flow") != "team" or not s.get("blocked_by"):
+                continue
+            still = sorted({h for a in s.get("code_areas") or [] if (h := self.store.lock_claim(a, r["id"])) != r["id"]})
+            if still == s["blocked_by"]:
+                continue
+            freed = sorted(set(s["blocked_by"]) - set(still))
+            self._settings(r["id"], blocked_by=still)
+            self.event(r["id"], f"{', '.join(freed)} no longer holds shared code; "
+                                + (f"still waiting on {', '.join(still)}" if still else "all its code areas are now locked for it"))
+            if freed:
+                self.send(r["id"], "tdrf", "command", "", {"action": "unblocked", "freed_by": freed, "still_blocked_by": still,
+                                                          "code_areas": self.store.locks_of(r["id"])},
+                          key_parts=("unblocked", *freed))
+            n += 1
+        return n
 
     def _broadcast_cancellations(self) -> int:
         """Safety net: settle any cancelled request that was not settled when it was cancelled."""
@@ -999,6 +1031,7 @@ class FlowEngine:
         for a in told:
             self.send(rid, a, "command", "", {"action": "cancel", "reason": "the request was cancelled"}, key_parts=("cancel",))
         self.store.locks_release(rid)
+        freed = self.free_code_waits()                           # requests waiting on this one take the code now
         for inc in self.store.incidents_list(rid, "open"):
             self.store.incident_update(inc["id"], status="resolved", action="the request was cancelled")
         self._settings(rid, cancel_broadcast=True)
@@ -1006,6 +1039,8 @@ class FlowEngine:
                         "code locks released")
         if dispatch and told:
             self.dispatch(rid)
+        if dispatch and freed:
+            self.dispatch()                                      # the waiting requests' TDRF agent hears it now
         return len(told)
 
     # ------------------------------------------------------------------ for people and agents
@@ -1019,6 +1054,7 @@ class FlowEngine:
                 "messages": [{k: m[k] for k in ("id", "direction", "sender", "receiver", "type", "stage", "task_key", "seq",
                                                 "status", "attempts", "last_error", "created_at")} for m in self.store.msg_list(rid)],
                 "incidents": self.store.incidents_list(rid), "locks": self.store.locks_of(rid),
+                "blocked_by": s.get("blocked_by") or [],
                 "architecture": {k: (s.get("arch") or {}).get(k) for k in ("session_id", "status", "links", "approved", "request_id")},
                 "jira": {**{k: (s.get("jira") or {}).get(k) for k in ("chat_id", "title", "tickets", "created", "done")},
                          "status": {k: v for k, v in (s.get("jira_status") or {}).items() if not k.startswith("_")},
