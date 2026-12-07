@@ -406,3 +406,27 @@ def test_serverless_monitor_runs_on_busy_requests_at_most_once_a_minute(tmp_path
     assert client.get("/api/inbound/flow/tick").status_code == 401        # the daily cron needs its secret
     assert client.get("/api/inbound/flow/tick", headers={"Authorization": "Bearer cron-test"}).status_code == 200
     assert [w["to"] for w in team.sent] == ["git", "jira"]
+
+
+def test_cancelling_settles_at_once_and_queued_work_is_never_sent(tmp_path, monkeypatch):
+    """Found in the live test of 5 Dec 2026: cancelling left the code locks, the queued hand-off and its incident."""
+    agents = {"agents": {**AGENTS["agents"], "tdrf": {"url": ""}}}           # the TDRF agent is not connected yet
+    team = FakeTeam(exists=())
+    p, clock = make(tmp_path, monkeypatch, team, agents)
+    rid = start(p)
+    p.flow.answer(rid, p.flow.open_ask(rid)["id"], ["R-001", "R-003"], "", "priya")
+    p.advance(rid)
+    p.flow.answer(rid, p.flow.open_ask(rid)["id"], ["leave-portal"], "", "priya")
+    p.advance(rid)
+    assert approve_if_needed(p, rid) == "HANDED_OFF"
+    queued = [m for m in p.store.msg_list(rid, direction="out") if m["receiver"] == "tdrf"]
+    assert queued and queued[0]["status"] == "pending"
+    assert any(i["kind"] == "NOT_CONNECTED" for i in p.store.incidents_list(rid, "open"))
+    p.cancel_run(rid, "priya", "not needed any more")
+    assert [m["status"] for m in p.store.msg_list(rid, direction="out") if m["receiver"] == "tdrf"] == ["cancelled"]
+    assert p.store.locks_of(rid) == [] and p.store.incidents_list(rid, "open") == []
+    assert p.flow.resolver.status_answer(rid)["answer"].startswith("Cancelled")
+    monkeypatch.setenv("POA_TEAM_AGENTS", json.dumps(AGENTS))                 # the TDRF agent connects later
+    clock["t"] += 3600
+    p.flow.tick()
+    assert not any(w["to"] == "tdrf" for w in team.sent)                       # the cancelled hand-off never goes out

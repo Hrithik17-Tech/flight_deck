@@ -620,6 +620,9 @@ class ExecutionMixin:
             self.store.transition_task(row["id"], target, actor, f"run cancelled: {reason}")
         self._close_failures(rid, None, f"run cancelled by {actor}")
         self.store.set_run_status(rid, "CANCELLED", actor=actor, reason=reason)
+        flow = getattr(self, "flow", None)
+        if flow is not None and self.settings(rid).get("flow") == "team":
+            flow.settle_cancelled(rid)       # at once: locks, queued messages, open incidents, cancel commands
 
     def _close_failures(self, rid: str, keys: set[str] | None, why: str) -> None:
         """Failures of work that will never run again are no longer 'open' (a new version, status CLOSED)."""

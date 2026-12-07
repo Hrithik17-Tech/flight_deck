@@ -289,11 +289,18 @@ class FlowEngine:
             self._settings(rid, memory_source="poa-scan")
             self.store.set_run_status(rid, "MEMORY_CHECKED", reason="memory agent not connected: POA's own code scan is used")
             return
+        if s.get("project_new"):
+            self._settings(rid, memory_source="new-project")
+            self.store.set_run_status(rid, "MEMORY_CHECKED", reason="a new project: nothing exists yet, so the memory "
+                                                                    "agent is not asked")
+            return
         reqs = self.store.get(rid, "requirements", RequirementSet)
         p = s.get("project_confirmed") or {}
-        reg = cfg.projects().get(p.get("project", ""))
-        payload = {"project": p.get("project", self.store.run(rid)["project_id"]), "repos": p.get("repos", []),
-                   "memory_project": reg.memory_project if reg else "",
+        pid = p.get("project", self.store.run(rid)["project_id"])
+        reg = cfg.projects().get(pid)
+        payload = {"project": pid, "repos": p.get("repos", []),
+                   # always name the project: without it the memory server answers about the project in its own URL
+                   "memory_project": (reg.memory_project if reg else "") or pid,
                    "features": [{"key": r.key, "title": r.title, "description": r.description, "search_hints": r.search_hints}
                                 for r in reqs.analysis.requirements]}
         attempt = (s.get("memory_request") or {}).get("attempt", 0) + 1
@@ -910,22 +917,32 @@ class FlowEngine:
         return {"sent": sent, "raised": raised, "handled": handled}
 
     def _broadcast_cancellations(self) -> int:
-        n = 0
-        for r in self.store.runs():
-            if r["status"] != "CANCELLED":
-                continue
-            s = self.p.settings(r["id"])
-            if s.get("flow") != "team" or s.get("cancel_broadcast") or s.get("pipeline_stage") is None:
-                continue
-            told = sorted({m["receiver"] for m in self.store.msg_list(r["id"], direction="out") if m["receiver"] in self.agents})
-            for a in told:
-                self.send(r["id"], a, "command", "", {"action": "cancel", "reason": "the request was cancelled"},
-                          key_parts=("cancel",))
-            self.store.locks_release(r["id"])
-            self._settings(r["id"], cancel_broadcast=True)
-            self.event(r["id"], f"cancellation sent to {', '.join(told) or 'no agent'}")
-            n += len(told)
-        return n
+        """Safety net: settle any cancelled request that was not settled when it was cancelled."""
+        return sum(self.settle_cancelled(r["id"], dispatch=False) for r in self.store.runs() if r["status"] == "CANCELLED")
+
+    def settle_cancelled(self, rid: str, dispatch: bool = True) -> int:
+        """A cancelled request: messages still queued are withdrawn (never delivered later), agents that already got
+        work are told to cancel, its code locks are released and its open incidents closed. Once per request."""
+        s = self._settings(rid)
+        if self.store.run(rid)["status"] != "CANCELLED" or s.get("flow") != "team" or s.get("cancel_broadcast"):
+            return 0
+        withdrawn = 0
+        for m in self.store.msg_list(rid, status="pending", direction="out"):
+            self.store.msg_update(m["id"], status="cancelled", last_error="the request was cancelled")
+            withdrawn += 1
+        told = sorted({m["receiver"] for m in self.store.msg_list(rid, direction="out")
+                       if m["receiver"] in self.agents and m["status"] == "acked"})
+        for a in told:
+            self.send(rid, a, "command", "", {"action": "cancel", "reason": "the request was cancelled"}, key_parts=("cancel",))
+        self.store.locks_release(rid)
+        for inc in self.store.incidents_list(rid, "open"):
+            self.store.incident_update(inc["id"], status="resolved", action="the request was cancelled")
+        self._settings(rid, cancel_broadcast=True)
+        self.event(rid, f"cancelled: {withdrawn} queued message(s) withdrawn; cancel sent to {', '.join(told) or 'no agent'}; "
+                        "code locks released")
+        if dispatch and told:
+            self.dispatch(rid)
+        return len(told)
 
     # ------------------------------------------------------------------ for people and agents
     def timeline(self, rid: str) -> dict:

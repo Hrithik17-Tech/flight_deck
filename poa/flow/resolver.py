@@ -161,6 +161,10 @@ class Resolver:
                 (f" by the {owner.name}" if owner else "") + "."
         elif run["status"] == "COMPLETED":
             line = "Delivered."
+        elif run["status"] == "CANCELLED":
+            line = "Cancelled: nothing more will be done on this request."
+        elif run["status"] == "FAILED":
+            line = "Stopped by an error: a person needs to look at it."
         else:
             line = f"POA is working on it ({run['status'].replace('_', ' ').lower()})."
         if open_inc:
