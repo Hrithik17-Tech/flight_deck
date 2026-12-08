@@ -56,13 +56,15 @@ const ARCH_SRC: TeamSource = {
   url: 'https://claude.ai/artifact/DFSpfrKaL4oXSEsJQfxnTb',
 };
 
+const CODING_SRC: TeamSource = { title: 'Coding Agent (POA team)', kind: 'doc', file: 'agent-cards/sources/Coding-Agent.md' };
+
 export const TEAM_BUILDS: TeamBuild[] = [
   {
     id: 'poa',
     name: 'POA · Parsing & Orchestration Agent',
     what: 'Turns a requirement in any format into a verified plan of work, hands each task to an agent, checks every result itself and asks a person at the points that matter.',
-    status: 'live-blocked',
-    statusNote: 'Live on Vercel, but every model call returns 429 insufficient_quota: the OpenAI account has no credits, so runs stop at requirement analysis. Their state is kept.',
+    status: 'live',
+    statusNote: 'Live on Vercel with working model calls (OpenAI gpt-4.1-mini). It runs the team pipeline end to end: Memory, TDRF, Architecture and Jira agents connected over poa.msg/v1, with a monitor, problems and code locks. The OpenAI key allows only small models so far.',
     source: POA_SRC,
     fills: [
       { agentId: 'intake', how: 'Parser sub-agents read BRDs, PDFs, DOCX, transcripts, e-mail, sheets, JSON and images; a parse verifier checks coverage and fidelity.' },
@@ -78,6 +80,7 @@ export const TEAM_BUILDS: TeamBuild[] = [
       { step: 'Contracts and execution', detail: 'Immutable, versioned task contracts; build tasks run in isolated git worktrees.' },
       { step: 'Verification and recovery', detail: 'L1 deterministic, L2 evidence, L3 independent model review, L4 a person. Up to 3 retries with feedback.' },
       { step: 'Done', detail: 'A run report with requirements, decisions, tasks, verification and cost.' },
+      { step: 'Team pipeline', detail: 'Hands the plan to the TDRF, Architecture, Jira, Git, Coding and Testing agents over poa.msg/v1; a monitor chases silent agents, detects agents waiting on each other and locks code shared by two requests.' },
     ],
     can: [
       'Read requirements in any format and flag text addressed to an AI as prompt injection',
@@ -86,12 +89,12 @@ export const TEAM_BUILDS: TeamBuild[] = [
       'Take requests from other teams through a Requester API with signed webhooks',
     ],
     cannot: [
-      'Build code on the hosted version: no coding agent is registered yet',
+      'Build code on Vercel itself: the coding agent runs on its own Docker host, not hosted yet',
       'Render design images on Vercel (no browser there)',
       'Let a model override a failed deterministic check',
     ],
     numbers: [
-      { label: 'Automated tests', value: '106 passing' },
+      { label: 'Automated tests', value: '201 passing (with the coding agent)' },
       { label: 'Sub-agents', value: '14 in 4 layers' },
       { label: 'Retry limit', value: '3 attempts' },
       { label: 'Policy limits per run', value: '30 tasks · 3 parallel · $5 model spend' },
@@ -109,8 +112,8 @@ export const TEAM_BUILDS: TeamBuild[] = [
       { theirs: 'Manual verification (L4)', ours: 'H5 · QA and requester accept in UAT' },
       { theirs: 'Blocked task', ours: 'ESCALATE to the named owner' },
     ],
-    limits: ['Hosted version runs only the design agent', 'Hosted design model is gpt-4.1-mini', 'Previews use project tokens, not real components'],
-    ownerDecisions: ['Add OpenAI credits or switch the hosted backend to Anthropic', 'Rotate the OpenAI key that was shared in chat', 'Register a coding agent for UI, backend and test tasks', 'Create client tokens for more requesting teams'],
+    limits: ['Hosted model is gpt-4.1-mini: the OpenAI project has no access to gpt-4.1 or gpt-5', 'Previews use project tokens, not real components', 'Git and Testing agents not connected yet'],
+    ownerDecisions: ['Enable gpt-5 or gpt-4.1 for the OpenAI project, or switch the hosted backend to Anthropic', 'Rotate the OpenAI key that was shared in chat', 'Host the coding agent (a Docker host and a GitHub token with write access)', 'Create client tokens for more requesting teams'],
   },
   {
     id: 'uiux-design',
@@ -229,6 +232,51 @@ export const TEAM_BUILDS: TeamBuild[] = [
     limits: ['No code yet'],
     ownerDecisions: ['Agree the hand-off format with Flight Control', 'Use the DevOps standards’ branch names'],
   },
+  {
+    id: 'coding-agent',
+    name: 'Coding Agent (POA team)',
+    what: 'Takes the branch the Git agent made, writes the change to the architecture, proves it with the repo’s own build and tests in a sandbox, pushes it and hands it to testing.',
+    status: 'built',
+    statusNote: 'Code built with 16 tests, and one real-model run (bug fix plus a feature, tests passed, reviewer approved, pushed: 60 s, $0.006). Not hosted yet: it needs a Docker host and a GitHub token with write access.',
+    source: CODING_SRC,
+    fills: [
+      { agentId: 'coding', how: 'The Coding agent end to end: plan, implement, verify against a baseline, independent review, push, hand off. Bugs are reproduced with a failing test first.' },
+    ],
+    flow: [
+      { step: 'Receive', detail: 'handoff BRANCHED from the Git agent with repo, branch, base and ticket; POA gets a copy.' },
+      { step: 'Understand', detail: 'Architecture document and task context from POA, a map of the repo, toolchains detected for any language (monorepos too).' },
+      { step: 'Baseline', detail: 'Build, tests and lint before any change, so failures that already existed are not blamed on it.' },
+      { step: 'Plan and implement', detail: 'A JSON plan, then a tool loop: read, search, edit, run commands in the sandbox, ask a person.' },
+      { step: 'Verify gate', detail: 'Finish is refused until build, tests and lint are no worse than the baseline and tests were added; repeated failures move to a stronger model.' },
+      { step: 'Review and hand off', detail: 'A separate model reviews the diff against the ticket and architecture; then commit, push and handoff CODED to testing. REWORK comes back from testing.' },
+    ],
+    can: [
+      'Work in any language: Python, Node/TS, Go, Rust, Java/Kotlin/Scala, .NET, Ruby, PHP, Elixir, Swift, Dart, Haskell, C/C++',
+      'Push only to the branch it was given',
+      'Pause and ask a person when its budget is spent, the ticket is ambiguous or verification keeps failing',
+    ],
+    cannot: [
+      'Merge a pull request or push to the base branch',
+      'See any secret: the sandbox has no tokens and no git metadata',
+      'Finish while a check is worse than before its change',
+    ],
+    numbers: [
+      { label: 'Budget per task', value: '$10, then a person decides' },
+      { label: 'Repair rounds', value: '4 before asking a person' },
+      { label: 'Automated tests', value: '16 passing' },
+    ],
+    runsOn: [
+      { label: 'Workers', value: 'Stateless; any number of hosts share one Postgres queue (leases, one job per branch)' },
+      { label: 'Sandbox', value: 'A Docker container per job with CPU, memory and process limits' },
+      { label: 'Model', value: 'OpenAI (gpt-4.1 by default, gpt-5 escalation); falls back to what the key allows' },
+    ],
+    gates: [
+      { theirs: 'Question when the budget is spent or it is stuck', ours: 'Agent question (UNABLE) to the developer, with options' },
+      { theirs: 'handoff CODED to testing', ours: 'H4 · a reviewer who is not the author, then testing' },
+    ],
+    limits: ['Not hosted yet', 'Pull request review is not a pipeline stage yet'],
+    ownerDecisions: ['Provide a Docker host and a GitHub token with write access', 'Issue its POA token and register its address in POA'],
+  },
 ];
 
 // ---------------------------------------------------------------- coverage
@@ -243,19 +291,20 @@ export interface CoverageRow {
   architecture: Cover;
   context: Cover;
   build: Cover;
+  coding: Cover;
   note: string;
 }
 
 export const COVERAGE: CoverageRow[] = [
-  { role: 'Intake', agentId: 'intake', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', note: 'POA parses any format; picking items (H0) and Google Chat, email and the Request app stay with Intake.' },
-  { role: 'Requirements', agentId: 'requirements', poa: 'full', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', note: 'POA’s requirement and gap analysis; the Architecture Agent’s digest tags facts stated or inferred.' },
-  { role: 'UX/UI', agentId: 'uxui', poa: 'none', uiux: 'full', architecture: 'none', context: 'none', build: 'none', note: 'POA’s design agent is the UX/UI agent the jury asked for first.' },
-  { role: 'Specs & Architect', agentId: 'specs', poa: 'partial', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', note: 'POA plans the tasks; the Architecture Agent writes the architecture. Nobody yet writes the test plan and unit tests first.' },
-  { role: 'Architecture', agentId: 'architecture', poa: 'none', uiux: 'none', architecture: 'full', context: 'none', build: 'none', note: 'Built ahead of Phase 2.' },
-  { role: 'AWS DevOps', agentId: 'devops', poa: 'none', uiux: 'none', architecture: 'none', context: 'partial', build: 'partial', note: 'The relay covers knowledge freshness and branch + PR; scan summaries, promotions, rollback and releases are not built.' },
-  { role: 'Coding', agentId: 'coding', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'full', note: 'Build Agent is a full design; POA routes tasks but has no coding agent registered.' },
-  { role: 'Testing', agentId: 'testing', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'partial', note: 'POA verifies results and runs tests; hidden acceptance tests, UAT guides and load tests are not built.' },
-  { role: 'Flight Control', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', note: 'POA has an orchestrator with gates A and B; H0–H6, L0–L4, walls, budgets and the black box are FlightDeck’s.' },
+  { role: 'Intake', agentId: 'intake', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', coding: 'none', note: 'POA parses any format; picking items (H0) and Google Chat, email and the Request app stay with Intake.' },
+  { role: 'Requirements', agentId: 'requirements', poa: 'full', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', coding: 'none', note: 'POA’s requirement and gap analysis; the Architecture Agent’s digest tags facts stated or inferred.' },
+  { role: 'UX/UI', agentId: 'uxui', poa: 'none', uiux: 'full', architecture: 'none', context: 'none', build: 'none', coding: 'none', note: 'POA’s design agent is the UX/UI agent the jury asked for first.' },
+  { role: 'Specs & Architect', agentId: 'specs', poa: 'partial', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', coding: 'none', note: 'POA plans the tasks; the Architecture Agent writes the architecture. Nobody yet writes the test plan and unit tests first.' },
+  { role: 'Architecture', agentId: 'architecture', poa: 'none', uiux: 'none', architecture: 'full', context: 'none', build: 'none', coding: 'none', note: 'Built ahead of Phase 2.' },
+  { role: 'AWS DevOps', agentId: 'devops', poa: 'none', uiux: 'none', architecture: 'none', context: 'partial', build: 'partial', coding: 'none', note: 'The relay covers knowledge freshness and branch + PR; scan summaries, promotions, rollback and releases are not built.' },
+  { role: 'Coding', agentId: 'coding', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'full', coding: 'full', note: 'The POA team’s Coding Agent is built and tested (not hosted yet); the Build Agent is a design. POA routes the work to it.' },
+  { role: 'Testing', agentId: 'testing', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'partial', coding: 'none', note: 'POA verifies results and runs tests; hidden acceptance tests, UAT guides and load tests are not built.' },
+  { role: 'Flight Control', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', coding: 'none', note: 'POA has an orchestrator with gates A and B; H0–H6, L0–L4, walls, budgets and the black box are FlightDeck’s.' },
 ];
 
 // ---------------------------------------------------------------- conflicts to settle
@@ -305,13 +354,16 @@ export const TEAM_CONFLICTS: TeamConflict[] = [
     ],
   },
   {
-    id: 'poa-credits', area: 'Maturity & cost', severity: 'high', builds: ['POA'],
-    title: 'POA is stopped by an empty model account',
-    conflict: 'Every POA model call returns 429 insufficient_quota, so runs stop at requirement analysis. Nothing in POA warns before the money runs out.',
-    why: 'A pipeline that never sleeps can’t depend on someone noticing an empty account.',
-    fix: 'One ask_ai() adapter for every agent, with a budget per provider in FlightDeck, alerts at 80%, and an automatic switch to the second provider when one returns quota errors.',
+    id: 'poa-credits', area: 'Maturity & cost', severity: 'medium', builds: ['POA', 'Coding Agent'],
+    title: 'The model account allows only small models',
+    conflict: 'POA’s model calls work again, but the OpenAI project can use only gpt-4.1-mini, gpt-4o-mini and gpt-5-nano. The Coding Agent is built for gpt-4.1 with gpt-5 for hard cases, and falls back to gpt-4.1-mini. Nothing warns before the money runs out.',
+    why: 'Planning, architecture-sized changes and bug hunting need a stronger model; and a pipeline that never sleeps can’t depend on someone noticing an empty account.',
+    fix: 'Enable gpt-5 or gpt-4.1 for the project. One ask_ai() adapter for every agent, with a budget per provider in FlightDeck, alerts at 80%, and an automatic switch to the second provider when one returns quota or access errors.',
     to: '/budgets',
-    sources: [{ doc: 'POA Handbook', quote: 'Every model call returns 429 insufficient_quota ("You have no credits remaining").' }],
+    sources: [
+      { doc: 'POA Handbook', quote: 'Every model call returns 429 insufficient_quota ("You have no credits remaining").' },
+      { doc: 'Coding Agent (POA team)', quote: 'A model the API key cannot use is replaced automatically, in the order of CODING_FALLBACK_MODELS.' },
+    ],
   },
   {
     id: 'key-in-chat', area: 'Security & privacy', severity: 'high', builds: ['POA'],

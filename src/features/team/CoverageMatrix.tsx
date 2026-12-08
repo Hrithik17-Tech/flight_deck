@@ -4,12 +4,13 @@ import { COVERAGE, type Cover, type CoverageRow } from '../../domain/teamAgents'
 import { Card } from '../../ui/Card';
 import { ScrollLink } from '../../ui/ScrollLink';
 
-const COLUMNS: { key: keyof Pick<CoverageRow, 'poa' | 'uiux' | 'architecture' | 'context' | 'build'>; label: string; build: string }[] = [
+const COLUMNS: { key: keyof Pick<CoverageRow, 'poa' | 'uiux' | 'architecture' | 'context' | 'build' | 'coding'>; label: string; build: string }[] = [
   { key: 'poa', label: 'POA', build: 'poa' },
   { key: 'uiux', label: 'UI/UX Design', build: 'uiux-design' },
   { key: 'architecture', label: 'Architecture', build: 'architecture-agent' },
   { key: 'context', label: 'Context Agent', build: 'context-agent' },
   { key: 'build', label: 'Build Agent', build: 'build-agent' },
+  { key: 'coding', label: 'Coding Agent', build: 'coding-agent' },
 ];
 
 const CELL: Record<Cover, { icon: typeof Circle; word: string; className: string }> = {

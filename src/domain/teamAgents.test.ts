@@ -14,7 +14,9 @@ describe('team builds', () => {
       expect(b.flow.length).toBeGreaterThan(2);
       expect(b.source.file).toMatch(/^agent-cards\/sources\//);
     }
-    expect(buildById('poa')?.status).toBe('live-blocked');
+    expect(buildById('poa')?.status).toBe('live');
+    expect(buildById('coding-agent')?.status).toBe('built');
+    expect(buildsFor('coding').map((b) => b.id)).toEqual(['build-agent', 'coding-agent']);
     expect(buildsFor('uxui').map((b) => b.id)).toEqual(['uiux-design']);
   });
 

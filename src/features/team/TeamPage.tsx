@@ -11,7 +11,7 @@ import { StatusBadge } from './StatusBadge';
 
 function Overview() {
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {TEAM_BUILDS.map((b) => (
         <li key={b.id}>
           <ScrollLink targetId={`build-${b.id}`} className="block h-full w-full rounded-2xl border border-line bg-surface p-4 shadow-card transition-transform hover:-translate-y-0.5">
@@ -75,7 +75,7 @@ export function TeamPage() {
         eyebrow="Team agents"
         icon={<Hammer size={14} />}
         title="What our developers built, and where it fits"
-        lede="Five builds from the team’s own agent pages: POA with its UI/UX Design Agent, the Architecture Agent, and the Repo Agent Relay’s Context and Build agents. FlightDeck plugs each into the crew, maps its gates onto ours, and lists what the team still has to settle."
+        lede="Six builds from the team’s own agent pages: POA with its UI/UX Design Agent and its Coding Agent, the Architecture Agent, and the Repo Agent Relay’s Context and Build agents. FlightDeck plugs each into the crew, maps its gates onto ours, and lists what the team still has to settle."
         actions={
           <>
             <LinkButton to="/hangar/import" variant="secondary" icon={<Upload size={15} />}>
