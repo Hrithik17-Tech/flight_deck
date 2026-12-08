@@ -1,0 +1,27 @@
+{
+ "id": "02-contradiction",
+ "category": "contradictory",
+ "title": "Password policy",
+ "sources": [
+  {
+   "name": "brd.md",
+   "content": "# Password policy\n\nPasswords must be at least 8 characters long and contain one digit."
+  },
+  {
+   "name": "meeting.vtt",
+   "content": "WEBVTT\n\n[00:01:10] Anil (Security): For the new policy passwords need at least 12 characters, 8 is not enough anymore.\n[00:01:40] Meera (Product): Fine, and keep the digit rule."
+  }
+ ],
+ "expect": {
+  "contradiction": true,
+  "gate_a": true,
+  "questions_mention": [
+   [
+    "8",
+    "12",
+    "length",
+    "characters"
+   ]
+  ]
+ }
+}

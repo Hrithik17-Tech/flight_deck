@@ -1,0 +1,12 @@
+{
+  "schema": "poa.scm_event/v1",
+  "kind": "check",
+  "repo": "acme/leave",
+  "branch": "agent/run-ab12cd-t-01",
+  "pr_url": "https://github.com/acme/leave/pull/7",
+  "pr_number": "7",
+  "head_sha": "abc123",
+  "check": {"name": "unit-tests", "status": "completed", "conclusion": "success", "url": "https://ci.example/1"},
+  "request_id": "RUN-AB12CD",
+  "task_key": "T-01"
+}

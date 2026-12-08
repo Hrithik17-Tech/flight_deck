@@ -1,0 +1,24 @@
+{
+ "id": "03-vague",
+ "category": "ambiguous",
+ "title": "Faster dashboard",
+ "sources": [
+  {
+   "name": "note.txt",
+   "content": "The dashboard must be faster and more user friendly. Customers complain a lot. This is top priority for the next release."
+  }
+ ],
+ "expect": {
+  "gate_a": true,
+  "questions_mention": [
+   [
+    "fast",
+    "load",
+    "performance",
+    "second",
+    "latency",
+    "target"
+   ]
+  ]
+ }
+}

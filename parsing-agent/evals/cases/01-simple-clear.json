@@ -1,0 +1,16 @@
+{
+ "id": "01-simple-clear",
+ "category": "simple",
+ "title": "Remember me on login",
+ "sources": [
+  {
+   "name": "req.md",
+   "content": "# Login\n\nAdd a 'Remember me' checkbox to the login page. When it is ticked, the user stays signed in for 30 days on that device. When it is not ticked, the session ends when the browser closes."
+  }
+ ],
+ "expect": {
+  "min_requirements": 1,
+  "max_requirements": 4,
+  "contradiction": false
+ }
+}

@@ -1,0 +1,14 @@
+.venv/
+.poa/
+.poa-*/
+.env
+*.db
+*.egg-info/
+__pycache__/
+.pytest_cache/
+tests/
+samples/demo-hr-portal/
+docs/
+.env*
+.claude/
+.vercel/

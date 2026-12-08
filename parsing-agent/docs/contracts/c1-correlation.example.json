@@ -1,0 +1,18 @@
+{
+  "headers": {
+    "X-POA-Request-Id": "RUN-AB12CD",
+    "X-POA-Task-Key": "T-01",
+    "X-POA-Ticket-Key": "TDRF-101",
+    "X-POA-Contract": "poa.c1/v1",
+    "Idempotency-Key": "9f2c1e0b7a6d5c4b3a291807f6e5d4c3"
+  },
+  "body_field": {
+    "correlation": {
+      "request_id": "RUN-AB12CD",
+      "task_key": "T-01",
+      "ticket_key": "TDRF-101",
+      "idempotency_key": "9f2c1e0b7a6d5c4b3a291807f6e5d4c3",
+      "contract": "poa.c1/v1"
+    }
+  }
+}

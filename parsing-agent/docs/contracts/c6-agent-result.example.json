@@ -1,0 +1,37 @@
+{
+  "task_id": "RUN-AB12CD:T-01",
+  "contract_version": 1,
+  "agent_id": "repo-relay-build",
+  "agent_version": "0.3.0",
+  "execution_id": "build-2026-12-01-0007",
+  "status": "SUCCESS",
+  "summary": "Half-day leave added; pull request opened, CI green",
+  "detailed_result": "Added half_day_type to the leave request and the balance deduction of 0.5 days.",
+  "code_changes": [
+    {"path": "src/Leave/LeaveService.cs", "change_type": "modified", "summary": "0.5-day deduction"}
+  ],
+  "evidence": [
+    {"kind": "diff", "description": "pull request diff", "content": "--- a/src/Leave/LeaveService.cs\n+++ b/src/Leave/LeaveService.cs\n@@ -1 +1 @@\n-x\n+y\n"}
+  ],
+  "acceptance_criteria": [
+    {"criterion_id": "TAC-1", "outcome": "MET", "evidence": "LeaveServiceTests.HalfDay passes"}
+  ],
+  "request_id": "RUN-AB12CD",
+  "task_key": "T-01",
+  "branch": "agent/run-ab12cd-t-01",
+  "pull_request": {
+    "url": "https://github.com/acme/leave/pull/7",
+    "number": "7",
+    "repo": "acme/leave",
+    "branch": "agent/run-ab12cd-t-01",
+    "base_branch": "dev",
+    "head_sha": "abc123",
+    "state": "open",
+    "review": ""
+  },
+  "ci_checks": [
+    {"name": "unit-tests", "status": "completed", "conclusion": "success", "url": "https://ci.example/1", "summary": "42 passed"}
+  ],
+  "duration_seconds": 412.0,
+  "cost_usd": 0.31
+}

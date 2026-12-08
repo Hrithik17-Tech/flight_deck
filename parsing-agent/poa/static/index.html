@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POA Control Room</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/intake.css">
+<link rel="stylesheet" href="/static/flow.css">
+<link rel="stylesheet" href="/static/skin.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232a78d6'/%3E%3Cpath d='M9 22V10h7a4 4 0 0 1 0 8H9' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip-link" href="#app">Skip to content</a>
+<div id="loadbar" aria-hidden="true"></div>
+<div class="shell">
+  <aside class="sidebar" aria-label="Main">
+    <a class="brand" href="#/"><span class="logo" aria-hidden="true">P</span><div><strong>POA</strong><small>Parsing &amp; Orchestration</small></div></a>
+    <nav aria-label="Pages">
+      <a href="#/" data-nav="overview">Overview</a>
+      <a href="#/runs" data-nav="runs">Runs</a>
+      <a href="#/agents" data-nav="agents">Agents</a>
+      <a href="#/failures" data-nav="failures">Failures</a>
+      <a href="#/knowledge" data-nav="knowledge">Knowledge</a>
+      <a href="#/usage" data-nav="usage">Model usage</a>
+      <a href="#/new" data-nav="new" class="primary-link">+ New run</a>
+    </nav>
+    <div class="sidebar-foot">
+      <label class="actor"><span class="actor-label">Acting as</span><input id="actor" autocomplete="off" spellcheck="false" aria-label="Acting as"></label>
+      <button id="theme" class="ghost" type="button" aria-pressed="false">Theme</button>
+    </div>
+  </aside>
+  <main id="app" tabindex="-1" aria-busy="true"><p class="muted">Loading…</p></main>
+</div>
+<div id="tooltip" role="tooltip" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dialog" class="modal" aria-labelledby="dialog-title"></dialog>
+<script src="/static/app.js"></script>
+<script src="/static/intake.js"></script>
+<script src="/static/design.js"></script>
+<script src="/static/flow.js"></script>
+<script src="/static/skin.js"></script>
+</body>
+</html>

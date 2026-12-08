@@ -1,0 +1,7 @@
+1
+00:00:01,000 --> 00:00:04,000
+Priya: Long leaves above 5 days need HR approval.
+
+2
+00:00:05,000 --> 00:00:09,000
+Rahul: And the employee should see the approval status in the portal.

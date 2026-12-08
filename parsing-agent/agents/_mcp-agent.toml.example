@@ -1,0 +1,18 @@
+# An executor agent exposed as an MCP server (Streamable HTTP). POA initialises a session, checks that `tool`
+# exists, and calls it with {"contract": <TaskContract>, "result_callback": "<url>"}. The tool either returns an
+# AgentResult (structuredContent or JSON text) or acknowledges and later POSTs the result to result_callback.
+id = "frontend-mcp"
+name = "Frontend agent (MCP)"
+description = "Implements React UI changes."
+version = "1.0.0"
+responsibilities = ["Implement UI changes", "Write component tests"]
+capabilities = ["ui.react", "tests.jest"]
+supported_task_types = ["UI_DEVELOPMENT", "TESTING"]
+technologies = ["TypeScript", "React"]
+permissions = ["read_repo", "write_worktree"]
+execution_mode = "isolated_worktree"
+reliability = 0.6
+
+[adapter]
+type = "mcp"
+config = { url = "http://localhost:9200/mcp", tool = "execute_task", auth_ref = "env:FRONTEND_AGENT_TOKEN", callback_base = "http://127.0.0.1:8765", timeout = "120" }

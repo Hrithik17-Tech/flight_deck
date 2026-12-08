@@ -1,0 +1,20 @@
+{
+ "id": "07-new-feature",
+ "category": "new",
+ "title": "Monthly CSV report",
+ "project": "samples/demo-hr-portal",
+ "sources": [
+  {
+   "name": "req.md",
+   "content": "# Report\n\nHR must be able to download a CSV report of all approved leaves in a chosen month, per employee, with leave type and number of days. The leave reason must not be included."
+  }
+ ],
+ "expect": {
+  "classifications": {
+   "report": [
+    "NEW"
+   ]
+  },
+  "plan_valid": true
+ }
+}

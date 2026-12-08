@@ -1,0 +1,2 @@
+{"id": "REQ-1", "title": "Half-day leave", "priority": "High", "description": "Employees must be able to apply for half-day leave in the morning or the afternoon.", "acceptance_criteria": ["A half-day request must state morning or afternoon.", "A half day counts as 0.5 days against the balance."]}
+{"id": "REQ-2", "title": "Manager reminder", "priority": "Medium", "description": "The manager must get a reminder e-mail when a request has been pending for more than 2 working days.", "tags": ["email", "workflow"]}

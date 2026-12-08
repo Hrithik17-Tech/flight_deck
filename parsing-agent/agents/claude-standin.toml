@@ -1,0 +1,24 @@
+# Test stand-in executor. Real agents built by other teams get their own manifest file in this folder;
+# the router always prefers a real agent over a test_only one.
+id = "claude-standin"
+name = "Claude stand-in executor (test only)"
+description = "Plays any executor role so the parsing/orchestration flow can be exercised before the real agents exist."
+version = "0.1.0"
+responsibilities = ["Execute any task contract for testing", "Return a poa.agent_result/v1 result"]
+capabilities = ["*"]
+supported_task_types = ["RESEARCH", "CODE_ANALYSIS", "REQUIREMENT_ANALYSIS", "ARCHITECTURE_DESIGN", "UI_DEVELOPMENT",
+  "BACKEND_DEVELOPMENT", "API_DEVELOPMENT", "DATABASE_DEVELOPMENT", "DATA_MIGRATION", "TESTING", "DEBUGGING",
+  "DOCUMENTATION", "SECURITY_REVIEW", "PERFORMANCE_OPTIMIZATION", "INTEGRATION", "DEPLOYMENT", "VERIFICATION"]
+technologies = []
+permissions = ["read_repo", "write_worktree"]
+execution_mode = "isolated_worktree"
+reliability = 0.5
+cost_tier = 2
+latency_tier = 2
+test_only = true
+# Manual: only useful while a Claude session or a person answers the handoff files. Keep it off for unattended
+# (dashboard / server) operation, otherwise tasks wait forever. Set to true for an interactive test session.
+available = false
+
+[adapter]
+type = "handoff"          # contract written to .poa/handoff/<run>/tasks/, result read back from there

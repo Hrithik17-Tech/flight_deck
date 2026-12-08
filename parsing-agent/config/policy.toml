@@ -1,0 +1,45 @@
+# Global POA policy. Project/run settings may only make this MORE restrictive.
+
+[approval]
+# autonomous | approve_high_up | approve_medium_up | approve_all
+mode = "approve_medium_up"
+
+[gate_a]                                  # when the requirement interpretation goes back to a human
+block_on_contradictions = true
+block_on_ambiguity_impact = "HIGH"        # ambiguities at or above this impact block planning
+block_on_missing_info_impact = "HIGH"
+block_on_speculative_must = true          # a MUST requirement that is only SPECULATIVE/CONTRADICTED
+
+[risk_floor.task_type]                    # minimum risk per task type, whatever the planner says
+DATABASE_DEVELOPMENT = "HIGH"
+DATA_MIGRATION = "HIGH"
+DEPLOYMENT = "HIGH"
+SECURITY_REVIEW = "MEDIUM"
+INTEGRATION = "MEDIUM"
+API_DEVELOPMENT = "MEDIUM"
+BACKEND_DEVELOPMENT = "MEDIUM"
+
+[[risk_floor.keyword]]
+terms = ["auth", "password", "credential", "token", "permission", "role", "encrypt", "pii", "personal data"]
+level = "HIGH"
+
+[[risk_floor.keyword]]
+terms = ["payment", "salary", "payroll", "invoice", "refund"]
+level = "HIGH"
+
+[[risk_floor.keyword]]
+terms = ["drop table", "delete from", "truncate", "production"]
+level = "CRITICAL"
+
+[design]                                  # UI/UX design phase (agents/uiux-design.toml); projects may only tighten it
+# off | optional | required. required: every UI_DEVELOPMENT task must depend on a UI_DESIGN task for the same
+# requirements, and that task is done only when a human approves a specific design version.
+# "off": the planner adds no design tasks and UI work starts without a design review.
+mode = "required"
+max_iterations = 8                        # design versions per task before a human must intervene
+preview_checks = "required"               # required | advisory: deterministic preview checks block the review
+
+[limits]
+max_tasks = 30
+max_parallel = 3            # tasks dispatched at the same time per run
+max_run_cost_usd = 5.0      # model spend cap per run; dispatch pauses when reached

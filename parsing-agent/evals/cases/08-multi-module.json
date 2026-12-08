@@ -1,0 +1,23 @@
+{
+ "id": "08-multi-module",
+ "category": "multi-module",
+ "title": "Leave enhancements BRD",
+ "project": "samples/demo-hr-portal",
+ "sources": [
+  {
+   "name": "brd.md",
+   "content": "# BRD: Leave Management Enhancements\n\nVersion 1.2 — HR Operations\n\n## 1. Background\n\nEmployees and HR currently track long leaves by email because the portal only supports a single manager approval. HR wants visibility and control over long absences and a monthly overview for payroll.\n\n## 2. Objectives\n\n- Give HR control over long absences before they are confirmed.\n- Reduce manual effort in preparing the monthly leave summary for payroll.\n\n## 3. Requirements\n\n### 3.1 Two-level approval\n\nLeave requests longer than 3 working days must be approved by the reporting manager first and then by an HR approver. Requests of 3 days or less keep the current single manager approval.\n\nIf either approver rejects the request, the request is rejected and the employee is informed with the reason.\n\n### 3.2 Balance check\n\nThe system must not allow an employee to submit a request that exceeds the available balance for the selected leave type.\n\n### 3.3 Notifications\n\nThe employee must receive an email when the request is approved or rejected, including the rejection reason.\n\n### 3.4 Half-day leave\n\nEmployees must be able to apply for a half day (morning or afternoon). A half day consumes 0.5 days of balance.\n\n### 3.5 Monthly leave report\n\nHR must be able to download a monthly report (CSV) listing every approved leave in the month per employee, with leave type and number of days, by the 2nd working day of the following month.\n\n### 3.6 Carry-forward\n\nUnused earned leave should be carried forward to the next year as per policy.\n\n## 4. Out of scope\n\n- Mobile app changes.\n- Integration with the external payroll system (HR uploads the CSV manually).\n"
+  }
+ ],
+ "expect": {
+  "min_requirements": 5,
+  "max_requirements": 12,
+  "questions_mention": [
+   [
+    "carry",
+    "policy"
+   ]
+  ],
+  "out_of_scope_nonempty": true
+ }
+}

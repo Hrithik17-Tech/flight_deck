@@ -1,0 +1,57 @@
+# The team's agents. Copy to config/team_agents.toml (or set POA_TEAM_AGENTS to the same content as JSON).
+# An agent with no url is "not connected": POA queues its messages and the flow monitor shows it as waiting.
+# token_env is the NAME of an environment variable that holds the token POA sends to that agent, never the token.
+# stage_minutes: how long the agent's stage may take before the flow monitor raises it.
+
+[agents.memory]
+owner = "Nikhil Jaiswal"
+url = "https://project-memory-ten.vercel.app/mcp?project=alumni"   # the project knowledge graph, an MCP server
+protocol = "memory-mcp"
+token_env = "MEMORY_AGENT_KEY"  # POA uses the *intake* key; it may read only the project in the url
+timeout_s = 120                 # per question; POA asks one question per feature, five at a time
+stage_minutes = 30
+
+[agents.tdrf]
+owner = "Yash Kadam"
+url = ""
+token_env = "TDRF_AGENT_TOKEN"
+stage_minutes = 60
+
+[agents.architecture]
+owner = "Raj Shrivastav"
+url = "https://architecture-agent.vercel.app"   # its own REST API (Architecture-agent-API.md), not poa.msg/v1
+protocol = "architecture-api"
+driver = "poa"                # POA starts the run (after TDRF_CREATED, or at hand-off while the TDRF agent is not
+                              # connected); "tdrf" when the TDRF agent starts runs itself
+token_env = "ARCH_AGENT_API_KEY"
+stage_minutes = 2880          # includes the developer's interview and the manager's approval
+
+[agents.jira]
+owner = "Dhruv Patel"
+url = "https://jira-agent-three.vercel.app"     # its own REST API (JIRA-agent-API.md), not poa.msg/v1
+protocol = "jira-api"
+site = "https://dhruvp2145demo.atlassian.net"   # for ticket links
+token_env = "JIRA_AGENT_API_KEY"
+# Every ticket needs a person's yes: POA shows each question to the project's product owner and never answers itself.
+stage_minutes = 60
+
+[agents.git]
+owner = "Swen"
+url = ""
+token_env = "GIT_AGENT_TOKEN"
+stage_minutes = 30
+
+[agents.coding]
+url = ""
+token_env = "CODING_AGENT_TOKEN"
+stage_minutes = 1440
+
+[agents.testing]
+url = ""
+token_env = "TESTING_AGENT_TOKEN"
+stage_minutes = 720
+
+[agents.handoff]
+url = ""
+token_env = "HANDOFF_AGENT_TOKEN"
+stage_minutes = 120

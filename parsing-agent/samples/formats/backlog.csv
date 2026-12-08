@@ -1,0 +1,3 @@
+ID,Title,Requirement,Priority
+REQ-3,Monthly report,"HR needs a monthly CSV of approved leaves per department, without the leave reason.",High
+REQ-4,Carry forward,Unused casual leave should carry forward up to 5 days into the next year.,Low

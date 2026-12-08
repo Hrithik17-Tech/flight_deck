@@ -1,0 +1,4 @@
+# Project-level policy: rename to <project_id>.toml (the project_id is the project folder name unless given).
+# It can only make approval stricter than config/policy.toml.
+[approval]
+mode = "approve_all"
