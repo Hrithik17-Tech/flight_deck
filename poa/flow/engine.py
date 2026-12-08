@@ -1022,30 +1022,35 @@ class FlowEngine:
 
     def settle_cancelled(self, rid: str, dispatch: bool = True) -> int:
         """A cancelled request: messages still queued are withdrawn (never delivered later), agents that already got
-        work are told to cancel, its code locks are released and its open incidents closed. Once per request."""
+        work are told to cancel (once each), its code locks are released and its open incidents closed. Safe to call
+        again: anything left over (for example from a request cancelled before this clean-up existed) is tidied up."""
         s = self._settings(rid)
-        if self.store.run(rid)["status"] != "CANCELLED" or s.get("flow") != "team" or s.get("cancel_broadcast"):
+        if self.store.run(rid)["status"] != "CANCELLED" or s.get("flow") != "team":
             return 0
-        withdrawn = 0
-        for m in self.store.msg_list(rid, status="pending", direction="out"):
+        pending = self.store.msg_list(rid, status="pending", direction="out")
+        incidents = self.store.incidents_list(rid, "open")
+        locks = self.store.locks_of(rid)
+        if s.get("cancel_broadcast") and not (pending or incidents or locks):
+            return 0
+        for m in pending:
             self.store.msg_update(m["id"], status="cancelled", last_error="the request was cancelled")
-            withdrawn += 1
-        told = sorted({m["receiver"] for m in self.store.msg_list(rid, direction="out")
-                       if m["receiver"] in self.agents and m["status"] == "acked"})
+        out = self.store.msg_list(rid, direction="out")
+        already = {m["receiver"] for m in out if m["type"] == "command" and (m.get("payload") or {}).get("action") == "cancel"}
+        told = sorted({m["receiver"] for m in out if m["receiver"] in self.agents and m["status"] == "acked"} - already)
         for a in told:
             self.send(rid, a, "command", "", {"action": "cancel", "reason": "the request was cancelled"}, key_parts=("cancel",))
         self.store.locks_release(rid)
         freed = self.free_code_waits()                           # requests waiting on this one take the code now
-        for inc in self.store.incidents_list(rid, "open"):
+        for inc in incidents:
             self.store.incident_update(inc["id"], status="resolved", action="the request was cancelled")
         self._settings(rid, cancel_broadcast=True)
-        self.event(rid, f"cancelled: {withdrawn} queued message(s) withdrawn; cancel sent to {', '.join(told) or 'no agent'}; "
-                        "code locks released")
+        self.event(rid, f"cancelled: {len(pending)} queued message(s) withdrawn; cancel sent to {', '.join(told) or 'no agent'}; "
+                        f"code locks released; {len(incidents)} open problem(s) closed")
         if dispatch and told:
             self.dispatch(rid)
         if dispatch and freed:
             self.dispatch()                                      # the waiting requests' TDRF agent hears it now
-        return len(told)
+        return len(told) + len(pending) + len(incidents)
 
     # ------------------------------------------------------------------ for people and agents
     def timeline(self, rid: str) -> dict:

@@ -443,6 +443,29 @@ def test_cancelling_settles_at_once_and_queued_work_is_never_sent(tmp_path, monk
     assert not any(w["to"] == "tdrf" for w in team.sent)                       # the cancelled hand-off never goes out
 
 
+
+def test_a_request_cancelled_before_the_clean_up_existed_is_tidied_on_the_next_tick(tmp_path, monkeypatch):
+    """Found on live 8 Dec 2026: RUN-9382AD was cancelled on 5 Dec, before cancelling cleaned up. It was marked as settled,
+    so its queued hand-off and its 'not connected' problem stayed open for ever."""
+    agents = {"agents": {**AGENTS["agents"], "tdrf": {"url": ""}}}
+    team = FakeTeam(exists=())
+    p, clock = make(tmp_path, monkeypatch, team, agents)
+    rid = start(p)
+    p.flow.answer(rid, p.flow.open_ask(rid)["id"], ["R-001", "R-003"], "", "priya")
+    p.advance(rid)
+    p.flow.answer(rid, p.flow.open_ask(rid)["id"], ["leave-portal"], "", "priya")
+    p.advance(rid)
+    assert approve_if_needed(p, rid) == "HANDED_OFF"
+    p.store.set_run_status(rid, "CANCELLED", actor="priya", reason="old-style cancel")     # what the old code left
+    p.flow._settings(rid, cancel_broadcast=True)
+    assert p.store.incidents_list(rid, "open") and p.store.locks_of(rid)
+    p.flow.tick()
+    assert [m["status"] for m in p.store.msg_list(rid, direction="out") if m["receiver"] == "tdrf"] == ["cancelled"]
+    assert p.store.incidents_list(rid, "open") == [] and p.store.locks_of(rid) == []
+    cancels = [w for w in team.sent if w["type"] == "command" and w["payload"]["action"] == "cancel"]
+    p.flow.tick()                                                                   # nothing left: nothing repeats
+    assert len([w for w in team.sent if w["type"] == "command" and w["payload"]["action"] == "cancel"]) == len(cancels)
+
 def test_code_areas_are_real_code_and_routes_meet_on_their_resource():
     """Found in the live test of 8 Dec 2026: two requests for the same feature never met, because the planner guessed
     file paths (no code index) and the memory agent named different routes of the same resource."""
