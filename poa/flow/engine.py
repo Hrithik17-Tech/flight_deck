@@ -422,16 +422,20 @@ class FlowEngine:
             ranked = {}
         where = {}
         for f in (self.p._latest_dict(rid, "memory_report") or {}).get("features", []):
-            where[str(f.get("key") or f.get("feature"))] = [re.sub(r":\d+$", "", str(w)) for w in f.get("where", [])]
+            where[str(f.get("key") or f.get("feature"))] = [str(w) for w in f.get("where", [])]
+        gap = self.p._latest_dict(rid, "gap") or {}
+        known = {str(e.get("path", "")).strip("/") for e in gap.get("evidence", []) if e.get("path")}
         tasks = []
         for t in sorted(plan.draft.tasks, key=lambda t: -(ranked.get(t.key, {}).get("score") or 0)):
-            res = sorted({f"{run['project_id']}/{w.strip('/')}" for w in [*(w for k in t.requirement_keys for w in where.get(k, [])),
-                                                                         *t.files_hint] if w and w.strip('/')})
+            # lock real code only: the memory agent's findings, and the planner's file hints only where the file is
+            # known to exist (without a code index the planner guesses paths, and two guesses never match)
+            found = [w for k in t.requirement_keys for w in where.get(k, [])]
+            hints = [h for h in t.files_hint if h.strip("/") in known]
+            res = sorted({f"{run['project_id']}/{a}" for w in [*found, *hints] if (a := code_area(w))})
             blocked = sorted({holder for r in res if (holder := self.store.lock_claim(r, rid)) != rid})
             tasks.append({"key": t.key, "title": t.title, "type": t.type.value, "description": t.description,
                           "requirement_keys": t.requirement_keys, "depends_on": t.depends_on,
                           "priority": ranked.get(t.key, {}).get("score"), "code_areas": res, "blocked_by_requests": blocked})
-        gap = self.p._latest_dict(rid, "gap") or {}
         payload = {
             "title": run["title"], "project": proj or {"project": run["project_id"]},
             "requester": requester, "fallback_owner": owner, "channel": s.get("channel", ""),
@@ -1059,6 +1063,24 @@ class FlowEngine:
                 "jira": {**{k: (s.get("jira") or {}).get(k) for k in ("chat_id", "title", "tickets", "created", "done")},
                          "status": {k: v for k, v in (s.get("jira_status") or {}).items() if not k.startswith("_")},
                          "status_error": (s.get("jira_status") or {}).get("_error", "")}}
+
+
+ROUTE = re.compile(r"^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+)?(/\S*)$", re.I)
+
+
+def code_area(where: str) -> str:
+    """The lockable code area for a finding or file. A route counts as its resource (POST /api/v1/mentors/{id}/request
+    and GET /api/mentors/dashboard are both route:mentors), so two requests on the same resource meet; a file or a
+    graph node is used as it is."""
+    w = re.sub(r":\d+$", "", str(where).strip()).strip("/")
+    if not w:
+        return ""
+    m = ROUTE.match(str(where).strip())
+    if m:
+        segs = [x for x in m.group(1).split("/") if x and not x.startswith(("{", ":", "<")) and x.lower() != "api"
+                and not re.fullmatch(r"v\d+", x, re.I)]
+        return f"route:{segs[0].lower()}" if segs else ""
+    return w
 
 
 def parse_choices(text: str, a: dict) -> list[str] | None:

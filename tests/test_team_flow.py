@@ -441,3 +441,13 @@ def test_cancelling_settles_at_once_and_queued_work_is_never_sent(tmp_path, monk
     clock["t"] += 3600
     p.flow.tick()
     assert not any(w["to"] == "tdrf" for w in team.sent)                       # the cancelled hand-off never goes out
+
+
+def test_code_areas_are_real_code_and_routes_meet_on_their_resource():
+    """Found in the live test of 8 Dec 2026: two requests for the same feature never met, because the planner guessed
+    file paths (no code index) and the memory agent named different routes of the same resource."""
+    from poa.flow.engine import code_area
+    assert code_area("POST /api/mentors/request_mentorship") == code_area("GET /api/mentors/dashboard") == "route:mentors"
+    assert code_area("GET /api/v1/notifications/{notification_id}") == "route:notifications"
+    assert code_area("src/leave/service.py:40") == "src/leave/service.py"
+    assert code_area("/") == "" and code_area("") == ""

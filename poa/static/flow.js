@@ -38,7 +38,7 @@
   }
   addNav("pipeline", "Team pipeline", "agents");
   addNav("questions", "Questions", "agents");
-  addNav("incidents", "Incidents", "agents");
+  addNav("incidents", "Problems", "agents");
   let SUMMARY = null;
   async function refreshCounts() {
     try { SUMMARY = await api("/api/flow/summary"); } catch { return; }
@@ -124,7 +124,7 @@
     if (unchanged("incidents:" + show, list, quiet)) return;
     const open = list.filter((i) => i.status === "open");
     const person = open.filter((i) => i.severity === "error");
-    paint(`<div class="page-head"><div><h1>Incidents</h1><div class="muted">What the flow monitor caught across the team pipeline, and what the resolver did about it. Incidents that need a person stay open until someone resolves them; resolving one resumes a paused task.</div></div>
+    paint(`<div class="page-head"><div><h1>Problems</h1><div class="muted">Things that went wrong while the agents worked, and what POA did about each. Most fix themselves; the ones marked "Needs a person" wait until someone marks them as fixed.</div></div>
       <div class="tabs" role="tablist" aria-label="Filter"><button role="tab" data-f="open" aria-selected="${show === "open"}">Open</button><button role="tab" data-f="all" aria-selected="${show !== "open"}">All</button></div></div>
       ${show === "open" ? `<div class="grid kpis four">${kpiTile("Open", fmtNum(open.length), "raised and not yet closed")}${kpiTile("Need a person", fmtNum(person.length), "paused work or escalations")}
         ${kpiTile("Warnings", fmtNum(open.filter((i) => i.severity === "warning").length), "noted; usually resolve themselves")}${kpiTile("Agents involved", fmtNum(new Set(open.map((i) => i.agent).filter(Boolean)).size), "")}</div>` : ""}
@@ -160,7 +160,7 @@
     const before = (st.AWAITING_CLARIFICATION || 0) + (st.AWAITING_REQUESTER || 0) + (st.INTAKE_DONE || 0) + (st.REQUIREMENTS_ACCEPTED || 0)
       + (st.SCOPE_CONFIRMED || 0) + (st.PROJECT_CONFIRMED || 0) + (st.AWAITING_MEMORY || 0) + (st.MEMORY_CHECKED || 0) + (st.GAP_ANALYSED || 0)
       + (st.AWAITING_PLAN_APPROVAL || 0) + (st.PLAN_INVALID || 0) + (st.PLAN_APPROVED || 0);
-    paint(`<div class="page-head"><div><h1>Team pipeline</h1><div class="muted">Requests flow from POA to the memory, TDRF, architecture, Jira, Git, coding, testing and handoff agents. Every agent reports each stage back to POA.</div></div>
+    paint(`<div class="page-head"><div><h1>Team pipeline</h1><div class="muted">Every request travels from POA through the team's agents, one after another, until it is delivered. Open a request to see where it is and who is working on it.</div></div>
       <a class="button primary" href="#/new">+ New request</a></div>
       ${s.default_flow !== "team" ? `<div class="callout info small">New requests use POA's own flow unless "Team pipeline" is ticked on New run. Set <span class="mono">POA_FLOW=team</span> to make the team pipeline the default.</div>` : ""}
       <div class="grid kpis four">${kpiTile("Team requests", fmtNum(s.team_runs), `${fmtNum(st.COMPLETED || 0)} delivered`)}
@@ -180,7 +180,9 @@
     $$("tr[data-href]").forEach((tr) => (tr.onclick = () => (location.hash = tr.dataset.href)));
   }
 
-  // ------------------------------------------------------------------ the request page: team stepper + pipeline panel
+  // ------------------------------------------------------------------ the request page (team requests): simple view first
+  // People who are not technical see: what is happening now, what they need to do, the journey, which agent does what,
+  // and the tasks. Everything technical (messages, code locks, commands, the original tabs) is under "Technical details".
   const TEAM_STEPS = [["Intake", ""], ["Requirements", ""], ["Scope", "requester"], ["Project", "requester"], ["Memory", "memory"],
     ["Plan", ""], ["TDRF", "tdrf"], ["Architecture", "architecture"], ["Jira", "jira"], ["Git", "git"], ["Coding", "coding"],
     ["Testing", "testing"], ["Delivered", "handoff"]];
@@ -200,71 +202,173 @@
       default: return STAGE_TO_STEP[s.pipeline_stage] ?? (d.plan ? 5 : d.requirements ? 2 : 0);
     }
   }
+  // seven stages a requester recognises; each lists the detailed steps (teamIndex) it covers and who does it
+  const JOURNEY = [
+    ["Understanding your request", "POA", [0, 1, 2, 3]],
+    ["Checking what already exists", "Memory agent", [4]],
+    ["Planning the work", "POA", [5]],
+    ["Recording and designing", "TDRF and Architecture agents", [6, 7]],
+    ["Creating tickets", "Jira agent", [8]],
+    ["Building and testing", "Git, Coding and Testing agents", [9, 10, 11]],
+    ["Delivered", "Handoff agent", [12, 13]]];
+  const journeyIndex = (idx) => Math.max(0, JOURNEY.findIndex(([, , steps]) => steps.includes(idx)));
+  // who does what, in the order the request travels
+  const WHO = [
+    ["poa", "POA", "Understands the request, asks you what is needed and plans the work", [0, 1, 2, 3, 5]],
+    ["memory", "Memory agent", "Checks what already exists in the code", [4]],
+    ["tdrf", "TDRF agent", "Records the request", [6]],
+    ["architecture", "Architecture agent", "Designs how it will be built; a manager approves the design", [7]],
+    ["jira", "Jira agent", "Creates the work tickets; a person says yes to each one", [8]],
+    ["git", "Git agent", "Prepares the code branches", [9]],
+    ["coding", "Coding agent", "Writes the code", [10]],
+    ["testing", "Testing agent", "Tests the work", [11]],
+    ["handoff", "Handoff agent", "Delivers the finished work to you", [12]]];
+  const TASK_AGENT = (type) => ({ ARCHITECTURE_DESIGN: "Architecture agent", TESTING: "Testing agent", VERIFICATION: "Testing agent",
+    SECURITY_REVIEW: "Testing agent", PERFORMANCE_OPTIMIZATION: "Testing agent", DEPLOYMENT: "Handoff agent", DOCUMENTATION: "Coding agent",
+    REQUIREMENT_ANALYSIS: "POA", RESEARCH: "POA", CODE_ANALYSIS: "Memory agent" }[type] || "Coding agent");
+  const LASTD = {};
+  let techOpen = false;
+
   const baseStepper = stepper;
   stepper = function (d) {
     if ((d.settings || {}).flow !== "team") return baseStepper(d);
-    const r = d.run, cancelled = r.status === "CANCELLED", idx = teamIndex(d);
-    return `<ol class="stepper team" aria-label="Request progress through the team pipeline" style="list-style:none;padding:0">${TEAM_STEPS.map(([label, who], i) => {
-      const cls = i < idx ? "done" : i === idx ? (cancelled ? "stopped" : ATTENTION.has(r.status) ? "current attention" : "current") : "";
-      return `<li class="step ${cls}" title="${esc(who ? AGENT[who] || "the requester" : "POA")}"><span class="dot" aria-hidden="true">${i < idx ? "✓" : i === idx && cancelled ? "✕" : i + 1}</span>${label}
-        <span class="sr-only"> (${i < idx ? "done" : i === idx ? "current" : "not reached"})</span>${i < TEAM_STEPS.length - 1 ? '<span class="sep" aria-hidden="true"></span>' : ""}</li>`;
+    LASTD[d.run.id] = d;
+    const r = d.run, idx = teamIndex(d), cur = journeyIndex(idx);
+    const finished = idx >= 13, stopped = r.status === "CANCELLED" || r.status === "FAILED";
+    return `<ol class="journey" aria-label="Where this request is">${JOURNEY.map(([label, who], i) => {
+      const state = finished || i < cur ? "done" : i === cur ? (stopped ? "stopped" : ATTENTION.has(r.status) ? "current attention" : "current") : "";
+      const word = finished || i < cur ? "done" : i === cur ? (stopped ? "stopped here" : "now") : "not started";
+      return `<li class="j-step ${state}"><span class="dot" aria-hidden="true">${finished || i < cur ? "✓" : i === cur && stopped ? "✕" : i + 1}</span>
+        <span class="j-label">${esc(label)}</span><span class="j-who">${esc(who)}</span><span class="sr-only"> (${word})</span></li>`;
     }).join("")}</ol>`;
   };
 
-  const panelCache = {};
+  const plainIncident = (i) => `<div class="tf-inc sev-${esc(i.severity)}"><div><strong>${esc(INCIDENT[i.kind] || i.kind)}</strong>
+    <div class="small">${esc(i.detail)}</div><div class="muted small">What POA is doing: ${esc(i.action || "working on it")}</div></div>
+    ${i.severity === "error" ? `<button class="small" data-resolve="${esc(i.id)}">Mark as fixed</button>` : ""}</div>`;
+
+  function simpleView(t, status, d) {
+    const r = d.run, idx = teamIndex(d), cur = journeyIndex(idx);
+    const stopped = r.status === "CANCELLED" || r.status === "FAILED", finished = idx >= 13;
+    const asks = t.asks.filter((a) => !a.answered).map((a) => ({ ...a, run_id: t.request_id }));
+    const open = t.incidents.filter((i) => i.status === "open");
+    const connected = Object.fromEntries((SUMMARY?.agents || []).map((a) => [a.id, a.connected]));
+    const step = TEAM_STEPS[Math.min(idx, 12)];
+    const nowWho = stopped ? "Nobody: the request is stopped" : finished ? "Done" : asks.some((a) => a.blocking) || r.status === "AWAITING_REQUESTER"
+      ? "You: please answer the question below" : step[1] === "requester" ? "You" : step[1] ? AGENT[step[1]] : "POA";
+    // agents: done / working now / not started, plus their own latest words
+    const agentState = {};
+    const who = WHO.map(([id, name, does, steps]) => {
+      const last = Math.max(...steps), first = Math.min(...steps);
+      const st = agentState[name] = stopped ? (idx > last ? "done" : steps.includes(idx) ? "stopped" : "idle") : finished || idx > last ? "done" : steps.includes(idx) ? "now" : idx < first ? "idle" : "done";
+      const label = { done: "Done", now: "Working on it", idle: "Not started yet", stopped: "Stopped" }[st];
+      const said = (t.agent_status || {})[id]?.message;
+      const off = id !== "poa" && connected[id] === false;
+      return `<li class="who ${st}"><span class="who-dot" aria-hidden="true"></span><div class="who-main"><strong>${esc(name)}</strong>
+        <span class="muted small">${esc(does)}</span>${said ? `<span class="small said">“${esc(said)}”</span>` : ""}</div>
+        <div class="who-state"><span class="pill ${st}">${label}</span>${off ? `<span class="muted small">not connected yet: its work waits safely</span>` : ""}</div></li>`;
+    }).join("");
+    // tasks: what will be done and by which agent
+    const tasks = (d.plan?.draft?.tasks || []);
+    const taskState = (task) => {
+      const said = Object.values(t.agent_status || {}).find((s) => s.task_key === task.key);
+      const by = agentState[TASK_AGENT(task.type)];
+      if (stopped) return ["stopped", "Stopped"];
+      if (finished || by === "done") return ["done", "Done"];
+      if (said?.message) return ["now", said.message];
+      if (idx < 6) return ["idle", "Planned"];
+      if ((t.blocked_by || []).length) return ["wait", "Waits for another request"];
+      if (by === "now") return ["now", "In progress"];
+      return ["idle", "Not started yet"];
+    };
+    const taskRow = (task) => { const [cls, txt] = taskState(task);
+      return `<tr><td>${esc(task.title)}</td><td class="small">${esc(TASK_AGENT(task.type))}</td><td><span class="pill ${cls}">${esc(txt)}</span></td></tr>`; };
+    const jira = t.jira?.chat_id ? (t.jira.created || []) : [];
+    const blockingAsk = asks.some((a) => a.blocking) || r.status === "AWAITING_REQUESTER";
+    const headline = r.status === "CANCELLED" ? "This request was cancelled. Nothing more will be done on it."
+      : r.status === "FAILED" ? "This request stopped because of an error. The team has been told."
+      : finished ? "Delivered: the work is finished."
+      : blockingAsk ? "Waiting for your answer below."
+      : r.status === "AWAITING_PLAN_APPROVAL" || r.status === "PLAN_INVALID" ? "The plan is ready and needs approval (below)."
+      : r.status === "AWAITING_CLARIFICATION" ? "POA needs a few details from you before it can plan (below)."
+      : `${nowWho === "POA" ? "POA" : "The " + nowWho} is working on it: ${JOURNEY[cur][0].toLowerCase()}.`;
+    return `<section class="card simple" id="team-flow" aria-labelledby="now-h">
+      <div class="now"><div><div class="muted small">Right now</div><h2 id="now-h">${esc(headline)}</h2>
+        <dl class="now-facts"><div><dt>Stage</dt><dd>${esc(JOURNEY[cur][0])}${finished ? "" : ` <span class="muted">(${cur + 1} of ${JOURNEY.length})</span>`}</dd></div>
+          <div><dt>Who is on it</dt><dd>${esc(nowWho)}</dd></div>
+          ${t.project?.project ? `<div><dt>Project</dt><dd>${esc(t.project.project)}</dd></div>` : ""}</dl></div></div>
+      ${asks.length ? `<div class="tf-asks"><h3>Your answer is needed</h3>${asks.map(askForm).join("")}</div>` : ""}
+      ${open.length ? `<div class="tf-incidents"><h3>Something needs attention</h3>${open.map(plainIncident).join("")}</div>` : ""}
+      ${(t.blocked_by || []).length ? `<div class="callout info small">Part of this work waits for ${t.blocked_by.map((b) => `<a href="#/runs/${esc(b)}">${esc(b)}</a>`).join(", ")}, which is changing the same code. It starts on its own when that request is finished or cancelled.</div>` : ""}
+      <div class="grid two simple-grid">
+        <div><h3>Who does what</h3><ol class="who-list">${who}</ol></div>
+        <div><h3>The work${tasks.length ? ` (${tasks.length} tasks)` : ""}</h3>
+          ${tasks.length ? `<div class="table-wrap"><table class="simple-tasks"><thead><tr><th>Task</th><th>Done by</th><th>Status</th></tr></thead><tbody>${tasks.slice(0, 8).map(taskRow).join("")}</tbody></table></div>
+            ${tasks.length > 8 ? `<details class="plain" data-key="tf-more"><summary>Show all ${tasks.length} tasks</summary><div class="table-wrap"><table class="simple-tasks"><tbody>${tasks.slice(8).map(taskRow).join("")}</tbody></table></div></details>` : ""}`
+            : `<p class="muted small">The tasks appear here once POA has planned the work.</p>`}
+          ${jira.length ? `<h3>Tickets</h3><ul class="tight small">${jira.map((c) => { const st = t.jira.status?.[c.key]; const k = web(c.url) ? `<a href="${esc(web(c.url))}" target="_blank" rel="noopener">${esc(c.key)}</a>` : esc(c.key);
+            return `<li>${k}${st ? ` · ${esc(st.status)}${st.assignee ? ` · ${esc(st.assignee)}` : ""}` : ""}</li>`; }).join("")}</ul>` : ""}
+          ${t.architecture?.session_id && (web(t.architecture.links?.document) || web(t.architecture.links?.ui)) ? `<p class="small"><strong>Design:</strong> ${web(t.architecture.links?.document) ? `<a href="${esc(web(t.architecture.links.document))}" target="_blank" rel="noopener">read the architecture</a>` : ""}${web(t.architecture.links?.ui) ? ` · <a href="${esc(web(t.architecture.links.ui))}" target="_blank" rel="noopener">open it in the Architecture agent</a>` : ""} <span class="muted">(${esc(t.architecture.approved ? "approved" : "waiting for approval")})</span></p>` : ""}
+        </div></div>
+      <details class="plain tech" id="tf-tech" ${techOpen ? "open" : ""}><summary>Technical details <span class="muted small">for the team: requirements, plan, messages between agents, code locks</span></summary>
+        <div class="tech-body">${techPanel(t)}</div></details>
+    </section>`;
+  }
+
   function msgRow(m) {
     const out = m.direction === "out";
     return `<tr><td class="small">${fmtTime(m.created_at)}</td><td class="small"><strong>${esc(AGENT[m.sender] || m.sender)}</strong> <span class="arrow ${out ? "out" : "in"}">→</span> ${esc(AGENT[m.receiver] || m.receiver)}</td>
       <td><span class="tag">${esc(m.type)}</span>${m.stage ? ` <span class="small">${esc(m.stage.replaceAll("_", " ").toLowerCase())}</span>` : ""}${m.task_key ? ` <span class="mono small">${esc(m.task_key)}</span>` : ""}</td>
       <td>${badge(m.status)}${m.attempts > 1 ? ` <span class="muted small">${m.attempts} tries</span>` : ""}${m.last_error ? `<div class="muted small">${esc(m.last_error)}</div>` : ""}</td><td class="mono small muted">#${m.seq}</td></tr>`;
   }
-  function teamPanel(t, status) {
-    const asks = t.asks.filter((a) => !a.answered).map((a) => ({ ...a, run_id: t.request_id }));
-    const open = t.incidents.filter((i) => i.status === "open");
+  function techPanel(t) {
     const sc = t.scope || {}, pr = t.project, mem = (t.memory || {}).report;
     const listKeys = (k) => (sc[k] || []).map((x) => `<span class="tag mono">${esc(x)}</span>`).join("") || `<span class="muted small">none</span>`;
-    const agents = Object.entries(t.agent_status || {});
-    return `<section class="card team-flow" id="team-flow" aria-labelledby="tf-h">
-      <div class="tf-head"><div><h2 id="tf-h">Team pipeline</h2><p class="muted small" id="tf-status">${esc(status.answer)}</p></div>
-        <div class="actions">${t.tdrf_id ? `<span class="tag mono">${esc(t.tdrf_id)}</span>` : ""}${open.length ? badge("open", `${open.length} incident${open.length > 1 ? "s" : ""}`) : ""}</div></div>
-      ${asks.length ? `<div class="tf-asks">${asks.map(askForm).join("")}</div>` : ""}
-      ${open.length ? `<div class="tf-incidents">${open.map((i) => `<div class="tf-inc sev-${esc(i.severity)}"><div><strong>${esc(INCIDENT[i.kind] || i.kind)}</strong> <span class="muted small mono">${esc(i.id)}</span>
-        <div class="small">${esc(i.detail)}</div><div class="muted small">Resolver: ${esc(i.action || "working on it")}</div></div>${i.severity === "error" ? `<button class="small" data-resolve="${esc(i.id)}">Resolve</button>` : ""}</div>`).join("")}</div>` : ""}
-      <div class="grid two tf-grid">
-        <div><h3>Decisions so far</h3><dl class="kv">
-          <dt>Build now</dt><dd>${listKeys("selected")}</dd><dt>Parked</dt><dd>${listKeys("parked")}</dd><dt>Kept as it is</dt><dd>${listKeys("dropped")}</dd>
-          <dt>Project</dt><dd>${pr ? `<strong>${esc(pr.project)}</strong> <span class="muted small">${esc(pr.how)}</span>${pr.product_owner ? `<div class="muted small">product owner ${esc(pr.product_owner)}${pr.manager ? ` · manager ${esc(pr.manager)}` : ""}</div>` : ""}` : `<span class="muted small">not confirmed yet</span>`}</dd>
-          <dt>Memory</dt><dd>${(t.memory || {}).degraded ? badge("warning", "Memory agent did not answer: POA's own scan") : (t.memory || {}).source === "poa-scan" ? `<span class="small">POA's own code scan (memory agent not connected)</span>` : mem ? `<span class="small">memory agent · ${esc(mem.revision || "")}</span>` : `<span class="muted small">not checked yet</span>`}</dd>
-          ${(t.blocked_by || []).length ? `<dt>Waiting on</dt><dd>${t.blocked_by.map((b) => `<a class="tag mono" href="#/runs/${esc(b)}">${esc(b)}</a>`).join("")} <span class="muted small">shares code with this request; those tasks start when it is delivered or cancelled</span></dd>` : ""}
-          ${t.locks.length ? `<dt>Code locked</dt><dd>${t.locks.map((l) => `<span class="tag mono">${esc(l)}</span>`).join("")}</dd>` : ""}
-          ${t.architecture?.session_id ? `<dt>Architecture</dt><dd><span class="small">${esc(t.architecture.approved ? "approved" : (t.architecture.status || "started").replaceAll("_", " "))}</span>
-            ${web(t.architecture.links?.ui) ? ` · <a href="${esc(web(t.architecture.links.ui))}" target="_blank" rel="noopener">interview</a>` : ""}
-            ${web(t.architecture.links?.document) ? ` · <a href="${esc(web(t.architecture.links.document))}" target="_blank" rel="noopener">document</a>` : ""}</dd>` : ""}
-          ${t.jira?.chat_id ? `<dt>Jira tickets</dt><dd>${(t.jira.created || []).map((c) => { const st = t.jira.status?.[c.key]; const lab = esc(c.key) + (st ? ` · ${esc(st.status)}` : ""); const tip = st ? ` title="${esc(st.status)}${st.assignee ? " · " + esc(st.assignee) : ""} (read from Jira)"` : ""; return web(c.url) ? `<a class="tag mono"${tip} href="${esc(web(c.url))}" target="_blank" rel="noopener">${lab}</a>` : `<span class="tag mono"${tip}>${lab}</span>`; }).join("") || `<span class="muted small">none yet</span>`}
-            <span class="muted small">${t.jira.done ? "all confirmed" : `${(t.jira.created || []).length} of ${t.jira.tickets ?? "?"} · each needs a person's yes`}</span></dd>` : ""}</dl>
-          ${mem?.features?.length ? `<details class="plain" data-key="tf-mem"><summary>What the memory agent found (${mem.features.length})</summary><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Where</th></tr></thead><tbody>
-            ${mem.features.map((f) => `<tr><td class="mono small">${esc(f.key || f.feature)}</td><td>${badge(f.status === "exists" ? "ok" : f.status === "partial" ? "PARTIAL" : "pending", String(f.status))}</td><td class="mono small">${esc((f.where || []).join(", "))}</td></tr>`).join("")}</tbody></table></div></details>` : ""}</div>
-        <div><h3>Agents</h3>${agents.length ? `<ul class="tight small">${agents.map(([a, st]) => { const ui = web(st.ui || st.links?.ui); return `<li><strong>${esc(AGENT[a] || a)}</strong>: ${esc(st.message || st.state || JSON.stringify(st).slice(0, 120))}${st.waiting_on ? ` · waiting on ${esc(typeof st.waiting_on === "string" ? st.waiting_on : st.waiting_on.agent)}` : ""}${ui ? ` · <a href="${esc(ui)}" target="_blank" rel="noopener">open</a>` : ""}</li>`; }).join("")}</ul>` : `<p class="muted small">No status messages from agents yet.</p>`}
-          <form class="tf-cmd" id="tf-cmd"><label class="field"><span>Send a command</span><div class="row"><select name="to" id="tf-to">${Object.entries(AGENT).filter(([k]) => k !== "poa").map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
-            <select name="action" id="tf-action"><option value="status">Ask for status</option><option value="pause">Pause</option><option value="resume">Resume</option><option value="retry">Retry</option><option value="cancel">Cancel</option></select>
-            <input name="task_key" id="tf-task" placeholder="task (optional)" size="10"><button type="submit">Send</button></div></label></form></div></div>
-      <details class="plain" data-key="tf-msgs"><summary>Messages (${t.messages.length})</summary><div class="table-wrap"><table><thead><tr><th>Time</th><th>From → to</th><th>What</th><th>Delivery</th><th>Seq</th></tr></thead><tbody>
-        ${t.messages.slice().reverse().map(msgRow).join("") || `<tr><td colspan="5" class="empty">No messages yet.</td></tr>`}</tbody></table></div></details>
-    </section>`;
+    return `<div class="grid two tf-grid"><div><h3>Decisions</h3><dl class="kv">
+        <dt>Build now</dt><dd>${listKeys("selected")}</dd><dt>Parked</dt><dd>${listKeys("parked")}</dd><dt>Kept as it is</dt><dd>${listKeys("dropped")}</dd>
+        <dt>Project</dt><dd>${pr ? `<strong>${esc(pr.project)}</strong> <span class="muted small">${esc(pr.how)}</span>${pr.product_owner ? `<div class="muted small">product owner ${esc(pr.product_owner)}${pr.manager ? ` · manager ${esc(pr.manager)}` : ""}</div>` : ""}` : `<span class="muted small">not confirmed yet</span>`}</dd>
+        <dt>Memory</dt><dd>${(t.memory || {}).degraded ? badge("warning", "Memory agent did not answer: POA's own scan") : (t.memory || {}).source === "poa-scan" ? `<span class="small">POA's own code scan</span>` : mem ? `<span class="small">memory agent · ${esc(mem.revision || "")}</span>` : `<span class="muted small">not checked yet</span>`}</dd>
+        ${t.tdrf_id ? `<dt>TDRF</dt><dd class="mono small">${esc(t.tdrf_id)}</dd>` : ""}
+        ${t.locks.length ? `<dt>Code locked</dt><dd>${t.locks.map((l) => `<span class="tag mono">${esc(l)}</span>`).join("")}</dd>` : ""}</dl>
+        ${mem?.features?.length ? `<h3>What the memory agent found</h3><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Where</th></tr></thead><tbody>
+          ${mem.features.map((f) => `<tr><td class="mono small">${esc(f.key || f.feature)}</td><td>${badge(f.status === "exists" ? "ok" : f.status === "partial" ? "PARTIAL" : "pending", String(f.status))}</td><td class="mono small">${esc((f.where || []).join(", "))}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>
+      <div><h3>Send a command to an agent</h3><form class="tf-cmd" id="tf-cmd"><div class="row"><select name="to" id="tf-to" aria-label="Agent">${Object.entries(AGENT).filter(([k]) => k !== "poa").map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+          <select name="action" id="tf-action" aria-label="Command"><option value="status">Ask for status</option><option value="pause">Pause</option><option value="resume">Resume</option><option value="retry">Retry</option><option value="cancel">Cancel</option></select>
+          <input name="task_key" id="tf-task" placeholder="task (optional)" size="10" aria-label="Task"><button type="submit">Send</button></div></form></div></div>
+      <h3>Messages between POA and the agents (${t.messages.length})</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>From → to</th><th>What</th><th>Delivery</th><th>Seq</th></tr></thead><tbody>
+        ${t.messages.slice().reverse().map(msgRow).join("") || `<tr><td colspan="5" class="empty">No messages yet.</td></tr>`}</tbody></table></div>
+      <h3>Requirements, plan and activity</h3><div class="tech-tabs"></div>`;
   }
+
+  const panelCache = {};
   async function injectTeam(rid) {
     let t, status;
     try { [t, status] = await Promise.all([api(`/api/runs/${rid}/flow`), api(`/api/runs/${rid}/flow/status`)]); } catch { return; }
     if (t.flow !== "team" || !location.hash.startsWith(`#/runs/${rid}`)) return;
-    const html = teamPanel(t, status);
+    if (!SUMMARY) await refreshCounts();
+    const d = LASTD[rid]; if (!d) return;
+    const html = simpleView(t, status, d);
     const box = $("#team-flow");
     if (box && document.activeElement && box.contains(document.activeElement) && document.activeElement.matches("input,textarea,select")) return;
     if (box && panelCache[rid] === html) return;
     panelCache[rid] = html;
     const wrap = document.createElement("div"); wrap.innerHTML = html;
     const fresh = wrap.firstElementChild;
-    if (box) { const open = new Map($$("details", box).map((x) => [x.dataset.key, x.open])); box.replaceWith(fresh); $$("details", fresh).forEach((x) => { if (open.has(x.dataset.key)) x.open = open.get(x.dataset.key); }); }
-    else { const anchor = $(".tabs[role=tablist]", $("#app")); if (!anchor) return; anchor.before(fresh); }
+    const keep = box ? new Map($$("details", box).map((x) => [x.dataset.key || x.id, x.open])) : new Map();
+    // the original tabs (requirements, plan, activity …) move into "Technical details"
+    const tabs = $(".tabs[role=tablist]", $("#app")), panel = $("#tab");
+    if (tabs && panel) $(".tech-tabs", fresh).append(tabs, panel);
+    if (box) box.replaceWith(fresh);
+    else { const j = $(".journey", $("#app")); if (!j) return; j.after(fresh); }
+    const head = $(".page-head", $("#app"));
+    if (head) {
+      const id = $(".muted.small.mono", head); if (id) id.textContent = `Request ${rid}${d.settings.requester ? ` · asked by ${d.settings.requester}` : ""}`;
+      const when = $(".actions .muted.small", head); if (when) when.textContent = `updated ${fmtTime(d.run.updated_at)}`;
+    }
+    $$("details", fresh).forEach((x) => { const k = x.dataset.key || x.id; if (keep.has(k)) x.open = keep.get(k); });
+    const tech = $("#tf-tech", fresh);
+    if (/^#\/runs\/[\w-]+\/\w+$/.test(location.hash)) tech.open = true;          // a technical tab was asked for directly
+    tech.addEventListener("toggle", () => { techOpen = tech.open; });
     bindAskForms(fresh, () => runPage(rid, undefined, true));
     bindResolve(fresh, () => injectTeam(rid));
     $("#tf-cmd", fresh).onsubmit = async (e) => {
@@ -277,18 +381,15 @@
   const prevRunPage = runPage;
   runPage = async function (rid, tab, quiet) {
     await prevRunPage(rid, tab, quiet);
-    if (!quiet) panelCache[rid] = "";
-    if (!$("#team-flow")) panelCache[rid] = "";
+    if (!quiet || !$("#team-flow")) panelCache[rid] = "";
     await injectTeam(rid);
   };
   routes.forEach((r, i) => { if (r[1] === prevRunPage) routes[i] = [r[0], runPage, r[2]]; });
 
-  // the existing decision panel: AWAITING_REQUESTER is answered in the team panel just below
+  // the decision panel of the original page: for team requests, the simple view already says what is needed
   const prevDecision = decisionPanel;
   decisionPanel = function (d) {
-    if (d.run.status === "AWAITING_REQUESTER") return `<section class="callout"><h2>The requester's choice is needed</h2><p class="muted small">Answer below in the team pipeline panel, on the Questions page, or by replying to POA's e-mail.</p></section>`;
-    if (d.run.status === "AWAITING_MEMORY") return `<section class="callout info"><h2>The memory agent is checking what already exists</h2><p class="muted small">POA continues as soon as it answers. If it does not, POA asks again and then uses its own code scan.</p></section>`;
-    if (d.run.status === "HANDED_OFF") return `<section class="callout info"><h2>With the team's agents</h2><p class="muted small">POA handed the plan to the TDRF agent and follows every stage below. Nothing is needed from you unless a question or an incident appears.</p></section>`;
+    if ((d.settings || {}).flow === "team" && ["AWAITING_REQUESTER", "AWAITING_MEMORY", "HANDED_OFF"].includes(d.run.status)) return "";
     return prevDecision(d);
   };
 
@@ -325,6 +426,17 @@
     };
   }
 
+  // sidebar: everyday pages first, the team's technical pages folded under "More"
+  setTimeout(() => {
+    if (!nav || $(".nav-more", nav)) return;
+    const more = document.createElement("details"); more.className = "nav-more";
+    more.innerHTML = `<summary>More <span class="muted small">for the team</span></summary>`;
+    ["inbox", "subagents", "agents", "failures", "knowledge", "usage"].forEach((k) => { const a = nav.querySelector(`[data-nav="${k}"]`); if (a) more.append(a); });
+    const runs = nav.querySelector('[data-nav="runs"]'); if (runs) runs.textContent = "Requests";
+    const add = nav.querySelector('[data-nav="new"]'); if (add) add.textContent = "+ New request";
+    nav.querySelector('[data-nav="new"]') ? nav.insertBefore(more, nav.querySelector('[data-nav="new"]')) : nav.append(more);
+    if (more.querySelector(".active")) more.open = true;
+  }, 0);
   setRoute(/^#\/questions$/, questionsPage, "questions");
   setRoute(/^#\/incidents$/, incidentsPage, "incidents");
   setRoute(/^#\/pipeline$/, pipelinePage, "pipeline");
