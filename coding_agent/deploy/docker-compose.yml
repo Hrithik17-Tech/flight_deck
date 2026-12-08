@@ -1,0 +1,18 @@
+# One host: the inbound server plus workers. Scale workers with:  docker compose up -d --scale worker=4
+# More hosts: run only `worker` there, pointing at the same CODING_DATABASE_URL.
+# Secrets come from .env next to this file (never committed): OPENAI_API_KEY, CODING_POA_TOKEN,
+# CODING_INBOUND_TOKEN, CODING_GIT_TOKEN, CODING_DATABASE_URL.
+services:
+  server:
+    build: {context: ../.., dockerfile: coding_agent/deploy/Dockerfile}
+    env_file: .env
+    ports: ["8090:8090"]
+    restart: unless-stopped
+  worker:
+    build: {context: ../.., dockerfile: coding_agent/deploy/Dockerfile}
+    command: ["python", "-m", "coding_agent", "worker", "--concurrency", "2"]
+    env_file: .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # starts sandbox containers next to itself
+      - /work:/work                                  # same path on host and in container
+    restart: unless-stopped
