@@ -1,0 +1,43 @@
+[
+ {
+  "id": "ASK-1",
+  "kind": "scope",
+  "question": "Your request describes 4 things to build. Which should we build now? Anything you leave out is kept as parked and can be started later.",
+  "options": [
+   {
+    "id": "R-001",
+    "label": "Two-level approval for long leave",
+    "detail": "MUST \u00b7 must be approved by the reporting manager first and then by an HR approver"
+   },
+   {
+    "id": "R-002",
+    "label": "Balance check on submission",
+    "detail": "MUST \u00b7 must not allow an employee to submit a request that exceeds the available balance"
+   },
+   {
+    "id": "R-003",
+    "label": "Monthly leave report CSV",
+    "detail": "MUST \u00b7 download a monthly report (CSV)"
+   },
+   {
+    "id": "R-004",
+    "label": "Carry-forward of earned leave",
+    "detail": "SHOULD \u00b7 Carry-forward of earned leave"
+   }
+  ],
+  "multi": true,
+  "allow_text": false,
+  "next_status": "SCOPE_CONFIRMED",
+  "blocking": true,
+  "meta": {},
+  "created_at": 1000000.0,
+  "answered": null,
+  "reminders": 0,
+  "run_id": "RUN-44F7F1",
+  "title": "Leave changes",
+  "requester": "priya@acme.com",
+  "channel": "email",
+  "project": "new-project",
+  "run_status": "AWAITING_REQUESTER"
+ }
+]

@@ -47,7 +47,7 @@ function useMyNav(): { groups: NavGroup[]; shown: number } {
 }
 
 /** Simple view: the everyday screens plus the one or two each role lives in. Everything else sits under "More". */
-const EVERYDAY = ['/', '/requests', '/approvals'];
+const EVERYDAY = ['/', '/requests', '/approvals', '/live'];
 const ROLE_SCREENS: Record<Role, string[]> = {
   requester: [],
   product_owner: ['/scoreboard'],

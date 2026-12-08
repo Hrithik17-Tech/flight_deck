@@ -1,0 +1,407 @@
+{
+ "request_id": "RUN-C01AF3",
+ "flow": "team",
+ "tdrf_id": "TDRF-00312",
+ "status": "HANDED_OFF",
+ "pipeline_stage": "BRANCHED",
+ "scope": {
+  "selected": [
+   "R-001",
+   "R-003"
+  ],
+  "parked": [
+   "R-002",
+   "R-004"
+  ],
+  "dropped": [],
+  "by": "priya",
+  "at": "2026-12-08T11:04:18+00:00"
+ },
+ "project": {
+  "project": "leave-portal",
+  "how": "chosen by priya",
+  "at": "2026-12-08T11:04:18+00:00",
+  "repos": [
+   "leave-api"
+  ],
+  "product_owner": "anita",
+  "manager": "rahul",
+  "jira_key": "LP",
+  "jira_confirmer": ""
+ },
+ "memory": {
+  "source": null,
+  "degraded": false,
+  "report": {
+   "features": [
+    {
+     "key": "R-001",
+     "status": "new",
+     "where": [
+      "src/leave/service.py:40"
+     ]
+    },
+    {
+     "key": "R-003",
+     "status": "new",
+     "where": [
+      "src/reports/monthly.py"
+     ]
+    }
+   ],
+   "revision": "leave-portal@abc123",
+   "from": "memory",
+   "at": "2026-12-08T11:04:18+00:00"
+  }
+ },
+ "asks": [
+  {
+   "id": "ASK-1",
+   "kind": "scope",
+   "question": "Your request describes 4 things to build. Which should we build now? Anything you leave out is kept as parked and can be started later.",
+   "options": [
+    {
+     "id": "R-001",
+     "label": "Two-level approval for long leave",
+     "detail": "MUST \u00b7 must be approved by the reporting manager first and then by an HR approver"
+    },
+    {
+     "id": "R-002",
+     "label": "Balance check on submission",
+     "detail": "MUST \u00b7 must not allow an employee to submit a request that exceeds the available balance"
+    },
+    {
+     "id": "R-003",
+     "label": "Monthly leave report CSV",
+     "detail": "MUST \u00b7 download a monthly report (CSV)"
+    },
+    {
+     "id": "R-004",
+     "label": "Carry-forward of earned leave",
+     "detail": "SHOULD \u00b7 Carry-forward of earned leave"
+    }
+   ],
+   "multi": true,
+   "allow_text": false,
+   "next_status": "SCOPE_CONFIRMED",
+   "blocking": true,
+   "meta": {},
+   "created_at": 1000000.0,
+   "answered": {
+    "by": "priya",
+    "choices": [
+     "R-001",
+     "R-003"
+    ],
+    "text": "",
+    "at": "2026-12-08T11:04:18+00:00"
+   },
+   "reminders": 0
+  },
+  {
+   "id": "ASK-2",
+   "kind": "project",
+   "question": "Which project is this request about?",
+   "options": [
+    {
+     "id": "leave-portal",
+     "label": "leave-portal",
+     "detail": "match 71% \u00b7 leave approval code"
+    },
+    {
+     "id": "hrms-core",
+     "label": "hrms-core",
+     "detail": "match 64% \u00b7 employee records"
+    },
+    {
+     "id": "new",
+     "label": "A new project",
+     "detail": "nothing exists yet"
+    }
+   ],
+   "multi": false,
+   "allow_text": true,
+   "next_status": "PROJECT_CONFIRMED",
+   "blocking": true,
+   "meta": {},
+   "created_at": 1000000.0,
+   "answered": {
+    "by": "priya",
+    "choices": [
+     "leave-portal"
+    ],
+    "text": "",
+    "at": "2026-12-08T11:04:18+00:00"
+   },
+   "reminders": 0
+  },
+  {
+   "id": "ASK-3",
+   "kind": "arch_approval",
+   "question": "The architecture for Leave changes is ready. Approve it so the Jira agent can create the tasks?",
+   "options": [
+    {
+     "id": "approve",
+     "label": "Approve the architecture",
+     "detail": ""
+    },
+    {
+     "id": "changes",
+     "label": "Ask for changes",
+     "detail": "say what should change; the agent revises it"
+    },
+    {
+     "id": "reject",
+     "label": "Reject it",
+     "detail": "say why; nothing goes to Jira"
+    }
+   ],
+   "multi": false,
+   "allow_text": true,
+   "next_status": "",
+   "blocking": false,
+   "meta": {
+    "for": "rahul",
+    "session_id": "",
+    "document": "",
+    "ui": "",
+    "version": 1
+   },
+   "created_at": 1000000.0,
+   "answered": {
+    "by": "architecture gate",
+    "choices": [
+     "approve"
+    ],
+    "text": "",
+    "at": "2026-12-08T11:04:18+00:00"
+   },
+   "reminders": 0
+  }
+ ],
+ "agent_status": {},
+ "messages": [
+  {
+   "id": "MSG-1eb8f1f2",
+   "direction": "out",
+   "sender": "poa",
+   "receiver": "memory",
+   "type": "question",
+   "stage": "PROJECT_LOOKUP",
+   "task_key": "",
+   "seq": 1,
+   "status": "acked",
+   "attempts": 1,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-3e97fb82",
+   "direction": "in",
+   "sender": "architecture",
+   "receiver": "poa",
+   "type": "handoff",
+   "stage": "ARCH_APPROVED",
+   "task_key": "",
+   "seq": 113,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-6a368877",
+   "direction": "in",
+   "sender": "architecture",
+   "receiver": "poa",
+   "type": "handoff",
+   "stage": "ARCH_DRAFTED",
+   "task_key": "",
+   "seq": 112,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-89b2a4d4",
+   "direction": "out",
+   "sender": "poa",
+   "receiver": "tdrf",
+   "type": "handoff",
+   "stage": "PLANNED",
+   "task_key": "",
+   "seq": 3,
+   "status": "acked",
+   "attempts": 1,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-9caa26a2",
+   "direction": "out",
+   "sender": "poa",
+   "receiver": "memory",
+   "type": "question",
+   "stage": "MEMORY_CHECK",
+   "task_key": "",
+   "seq": 2,
+   "status": "acked",
+   "attempts": 1,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-f1a88cab",
+   "direction": "out",
+   "sender": "poa",
+   "receiver": "jira",
+   "type": "handoff",
+   "stage": "ARCH_APPROVED",
+   "task_key": "",
+   "seq": 4,
+   "status": "acked",
+   "attempts": 1,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-mem7",
+   "direction": "in",
+   "sender": "memory",
+   "receiver": "poa",
+   "type": "result",
+   "stage": "",
+   "task_key": "",
+   "seq": 7,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-mem8",
+   "direction": "in",
+   "sender": "memory",
+   "receiver": "poa",
+   "type": "result",
+   "stage": "MEMORY_CHECKED",
+   "task_key": "",
+   "seq": 8,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-tdr9",
+   "direction": "in",
+   "sender": "tdrf",
+   "receiver": "poa",
+   "type": "result",
+   "stage": "TDRF_CREATED",
+   "task_key": "",
+   "seq": 9,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "MSG-1826d6aa",
+   "direction": "in",
+   "sender": "jira",
+   "receiver": "poa",
+   "type": "handoff",
+   "stage": "JIRA_CREATED",
+   "task_key": "",
+   "seq": 114,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:19+00:00"
+  },
+  {
+   "id": "MSG-51e03c7f",
+   "direction": "in",
+   "sender": "git",
+   "receiver": "poa",
+   "type": "handoff",
+   "stage": "BRANCHED",
+   "task_key": "",
+   "seq": 115,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:19+00:00"
+  },
+  {
+   "id": "MSG-901cde69",
+   "direction": "in",
+   "sender": "coding",
+   "receiver": "poa",
+   "type": "error",
+   "stage": "",
+   "task_key": "",
+   "seq": 116,
+   "status": "received",
+   "attempts": 0,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:19+00:00"
+  },
+  {
+   "id": "MSG-b07a9bad",
+   "direction": "out",
+   "sender": "poa",
+   "receiver": "coding",
+   "type": "command",
+   "stage": "",
+   "task_key": "",
+   "seq": 5,
+   "status": "acked",
+   "attempts": 1,
+   "last_error": "",
+   "created_at": "2026-12-08T11:04:19+00:00"
+  }
+ ],
+ "incidents": [
+  {
+   "id": "INC-1",
+   "run_id": "RUN-C01AF3",
+   "kind": "AGENT_ERROR",
+   "severity": "error",
+   "agent": "coding",
+   "task_key": "",
+   "detail": "coding: GitHub refused the push: the token has no write access",
+   "dedupe": "RUN-C01AF3:err:coding::permission",
+   "status": "open",
+   "action": "paused the task; asked DevOps; resumes when resolved",
+   "data": {
+    "code": "permission",
+    "message_id": ""
+   },
+   "created_at": "2026-12-08T11:04:19+00:00",
+   "resolved_at": ""
+  }
+ ],
+ "locks": [],
+ "blocked_by": [
+  "RUN-99EF8A"
+ ],
+ "architecture": {
+  "session_id": null,
+  "status": null,
+  "links": null,
+  "approved": true,
+  "request_id": null
+ },
+ "jira": {
+  "chat_id": null,
+  "title": null,
+  "tickets": null,
+  "created": null,
+  "done": null,
+  "status": {},
+  "status_error": ""
+ }
+}

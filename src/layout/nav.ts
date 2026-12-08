@@ -1,5 +1,5 @@
 import {
-  Bot, ClipboardList, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, ScrollText, SlidersHorizontal, Trophy, Warehouse, Zap, type LucideIcon,
+  Bot, ClipboardList, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radio, ScrollText, SlidersHorizontal, Trophy, Warehouse, Zap, type LucideIcon,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
       { to: '/', label: 'Home', hint: 'Your day at a glance', icon: Home },
       { to: '/requests', label: 'Requests', hint: 'Every ask, start to finish', icon: ClipboardList },
       { to: '/approvals', label: 'Approvals', hint: 'Waiting for your yes', icon: Inbox, badge: 'inbox' },
+      { to: '/live', label: 'Live', hint: 'Real requests from POA', icon: Radio },
     ],
   },
   {

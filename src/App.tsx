@@ -8,6 +8,8 @@ import { AgentDetailPage } from './features/crew/AgentDetailPage';
 import { CrewPage } from './features/crew/CrewPage';
 import { SubagentsPage } from './features/crew/SubagentsPage';
 import { TeamPage } from './features/team/TeamPage';
+import { LivePage } from './features/live/LivePage';
+import { LiveRequestPage } from './features/live/LiveRequestPage';
 import { HangarPage } from './features/hangar/HangarPage';
 import { ImportCardPage } from './features/hangar/ImportCardPage';
 import { HomePage } from './features/home/HomePage';
@@ -34,6 +36,8 @@ export function App() {
           <Route path="/requests/new" element={<NewRequestPage />} />
           <Route path="/requests/:id" element={<RequestDetailPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
+          <Route path="/live" element={<LivePage />} />
+          <Route path="/live/:id" element={<LiveRequestPage />} />
           <Route path="/crew" element={<CrewPage />} />
           <Route path="/crew/agents/:id" element={<AgentDetailPage />} />
           <Route path="/crew/subagents" element={<SubagentsPage />} />

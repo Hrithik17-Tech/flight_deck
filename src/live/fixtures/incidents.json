@@ -1,0 +1,20 @@
+[
+ {
+  "id": "INC-1",
+  "run_id": "RUN-C01AF3",
+  "kind": "AGENT_ERROR",
+  "severity": "error",
+  "agent": "coding",
+  "task_key": "",
+  "detail": "coding: GitHub refused the push: the token has no write access",
+  "dedupe": "RUN-C01AF3:err:coding::permission",
+  "status": "open",
+  "action": "paused the task; asked DevOps; resumes when resolved",
+  "data": {
+   "code": "permission",
+   "message_id": ""
+  },
+  "created_at": "2026-12-08T11:04:19+00:00",
+  "resolved_at": ""
+ }
+]

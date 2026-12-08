@@ -1,0 +1,108 @@
+{
+ "team_runs": 4,
+ "by_status": {
+  "COMPLETED": 1,
+  "HANDED_OFF": 2,
+  "AWAITING_REQUESTER": 1
+ },
+ "with_agents_by_stage": {
+  "BRANCHED": 1,
+  "JIRA_CREATED": 1
+ },
+ "open_questions": 1,
+ "open_incidents": 1,
+ "incidents_needing_a_person": 1,
+ "agents": [
+  {
+   "id": "memory",
+   "name": "Memory agent",
+   "owner": "Nikhil Jaiswal",
+   "connected": true
+  },
+  {
+   "id": "tdrf",
+   "name": "TDRF agent",
+   "owner": "Yash Kadam",
+   "connected": true
+  },
+  {
+   "id": "architecture",
+   "name": "Architecture agent",
+   "owner": "Raj Shrivastav",
+   "connected": true
+  },
+  {
+   "id": "jira",
+   "name": "Jira agent",
+   "owner": "Dhruv Patel",
+   "connected": true
+  },
+  {
+   "id": "git",
+   "name": "Git agent",
+   "owner": "Swen",
+   "connected": true
+  },
+  {
+   "id": "coding",
+   "name": "Coding agent",
+   "owner": "",
+   "connected": true
+  },
+  {
+   "id": "testing",
+   "name": "Testing agent",
+   "owner": "",
+   "connected": true
+  },
+  {
+   "id": "handoff",
+   "name": "Handoff agent",
+   "owner": "",
+   "connected": true
+  }
+ ],
+ "default_flow": "internal",
+ "runs": [
+  {
+   "id": "RUN-2BACAF",
+   "title": "Leave changes",
+   "status": "COMPLETED",
+   "project": "leave-portal",
+   "stage": "DELIVERED",
+   "tdrf_id": "TDRF-00312",
+   "requester": "priya@acme.com",
+   "updated_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "RUN-C01AF3",
+   "title": "Leave changes",
+   "status": "HANDED_OFF",
+   "project": "leave-portal",
+   "stage": "BRANCHED",
+   "tdrf_id": "TDRF-00312",
+   "requester": "priya@acme.com",
+   "updated_at": "2026-12-08T11:04:18+00:00"
+  },
+  {
+   "id": "RUN-44F7F1",
+   "title": "Leave changes",
+   "status": "AWAITING_REQUESTER",
+   "project": "new-project",
+   "stage": null,
+   "tdrf_id": "",
+   "requester": "priya@acme.com",
+   "updated_at": "2026-12-08T11:04:17+00:00"
+  },
+  {
+   "id": "RUN-99EF8A",
+   "title": "Leave changes",
+   "status": "HANDED_OFF",
+   "project": "leave-portal",
+   "stage": "JIRA_CREATED",
+   "tdrf_id": "TDRF-00312",
+   "requester": "priya@acme.com",
+   "updated_at": "2026-12-08T11:04:17+00:00"
+  }
+ ]
+}
