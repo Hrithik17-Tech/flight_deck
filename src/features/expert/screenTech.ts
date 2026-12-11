@@ -1,4 +1,4 @@
-import { longestPathMatch } from '../../domain/screens';
+import { longestPathMatch, OPPORTUNITY_RADAR_PATH } from '../../domain/screens';
 
 /**
  * Expert view: how each screen works in the real build. Kept to what the Blueprint, the KG
@@ -133,6 +133,13 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
     data: 'Retirement plan per tool: Connect → Co-pilot → Own the record → Retire.',
     messages: 'Each gap this version fills links to the screen that shows it.',
     rules: 'Pilot fence: screens, APIs and queries only, with no new tables or columns.',
+  },
+  {
+    path: OPPORTUNITY_RADAR_PATH,
+    runsOn: 'Two scouts: Work Discovery reads TDRF, JIRA and Mochi; the Digivarsity scout runs the read-only baseline SQL (Q1–Q9) on a replica.',
+    data: 'Totals only, groups under 5 hidden: lead clock, funnel, apply black hole, chat gaps, Notify Me, employer desk, content QA.',
+    messages: 'Each board pick becomes a normal FlightDeck request with every gate; the 30-day result goes to the Auditor.',
+    rules: 'Rank = (value × confidence × risk factor − first-year cost) ÷ weeks to proof. Unlisted page: hidden, not secured.',
   },
 ];
 

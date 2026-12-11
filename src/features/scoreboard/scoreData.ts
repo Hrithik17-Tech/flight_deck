@@ -39,6 +39,8 @@ export const MEASURES: Measure[] = [
 export const RATE_CARD = {
   /** Loaded staff time, ops. The card has no separate Tech rate; Finance to confirm it applies. */
   rupeesPerHour: 450,
+  /** TLE's share of one enrolment. Used by the Opportunity Radar. */
+  rupeesPerEnrolment: 14_000,
   maxYearsCounted: 3,
 } as const;
 

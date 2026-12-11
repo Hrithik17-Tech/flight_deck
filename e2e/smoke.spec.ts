@@ -33,6 +33,7 @@ const ROUTES: [string, string][] = [
   ['/audit', 'imran'],
   ['/scoreboard', 'rajiv'],
   ['/roadmap', 'rajiv'],
+  ['/opportunity-radar', 'rohan'],
 ];
 
 test('every screen renders with a heading and no errors', async ({ page }) => {
@@ -40,6 +41,28 @@ test('every screen renders with a heading and no errors', async ({ page }) => {
     const errors = await open(page, route, persona);
     expect(errors, `${route} as ${persona}`).toEqual([]);
   }
+});
+
+test('the Opportunity Radar opens from its link for any seat and is not in the menu', async ({ page }) => {
+  for (const persona of ['asha', 'rajiv']) {
+    const errors = await open(page, '/opportunity-radar', persona);
+    await expect(page.locator('main h1').first()).toHaveText('New work that grows Digivarsity');
+    expect(errors, persona).toEqual([]);
+    await expect(page.locator('nav[aria-label="Main"] a[href*="opportunity-radar"]')).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(page.locator('main h1').first()).toHaveText('New work that grows Digivarsity');
+});
+
+test('on the Opportunity Radar only board seats can pick, and others are told why', async ({ page }) => {
+  await open(page, '/opportunity-radar', 'asha');
+  await expect(page.getByTestId('radar-board-note')).toContainText('Only the board decides');
+  await expect(page.getByRole('button', { name: 'Pick', exact: true }).first()).toBeDisabled();
+
+  await open(page, '/opportunity-radar', 'rajiv');
+  await expect(page.getByTestId('radar-board-note')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pick', exact: true }).first().click();
+  await expect(page.getByText('Nightly content QA: picked by the board')).toBeVisible();
 });
 
 test('in-app navigation never leaves a blank page', async ({ page }) => {

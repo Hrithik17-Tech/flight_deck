@@ -1,4 +1,4 @@
-import { normalizePath } from '../../domain/screens';
+import { normalizePath, OPPORTUNITY_RADAR_PATH } from '../../domain/screens';
 
 /**
  * Simple view: a short, plain guide at the top of every screen, for people who are not technical.
@@ -113,6 +113,12 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
     path: '/roadmap',
     what: 'How the pipeline grows from one pilot to one app for the whole company.',
     steps: ['Four phases, from working next to TDRF and JIRA to replacing them.', 'Other departments join once their own pipeline is measured.', 'The folded parts list the details for each phase.'],
+  },
+  {
+    path: OPPORTUNITY_RADAR_PATH,
+    what: 'New work that grows Digivarsity: where we lose learners, and demand we can’t serve yet.',
+    steps: ['Start with this month’s board: the three best ideas.', 'Board members pick an idea to build, or park it for next month.', 'Each picked idea is built in two weeks and tested for 30 days.'],
+    words: [['Leak', 'people we already reach but lose, like a learner who never gets a reply.'], ['Gap', 'demand we can’t serve yet, like a program nobody offers.']],
   },
 ];
 

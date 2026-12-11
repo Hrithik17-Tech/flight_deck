@@ -46,6 +46,14 @@ export const SCREENS: readonly ScreenAccess[] = [
   { id: 'roadmap', path: '/roadmap', label: 'Roadmap', roles: ['product_owner', 'tech_lead', 'manager', 'head_of_tech', 'admin'], why: 'It is for the people who plan how the pipeline grows.' },
 ];
 
+/**
+ * Unlisted pages: kept out of SCREENS and the menu, so no seat sees them listed, and open to anyone
+ * who has the link (canOpenPath lets every path outside SCREENS through). Hidden, not secured: the
+ * path still sits in the JS bundle. Change the radar's address here only.
+ */
+export const OPPORTUNITY_RADAR_PATH = '/opportunity-radar';
+export const UNLISTED_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH];
+
 /** Lower-case, no query or hash, single slashes, no trailing slash. The router ignores case, so the gate must too. */
 export function normalizePath(pathname: string): string {
   const p = (pathname.split(/[?#]/)[0] || '/').toLowerCase().replace(/\/{2,}/g, '/');

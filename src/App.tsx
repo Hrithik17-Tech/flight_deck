@@ -16,10 +16,12 @@ import { NotFoundPage } from './features/PageStub';
 import { NewRequestPage } from './features/requests/NewRequestPage';
 import { RequestDetailPage } from './features/requests/RequestDetailPage';
 import { RequestsPage } from './features/requests/RequestsPage';
+import { RadarPage } from './features/radar/RadarPage';
 import { RoadmapPage } from './features/roadmap/RoadmapPage';
 import { RulesPage } from './features/rules/RulesPage';
 import { ScoreboardPage } from './features/scoreboard/ScoreboardPage';
 import { WelcomePage } from './features/welcome/WelcomePage';
+import { OPPORTUNITY_RADAR_PATH } from './domain/screens';
 import { AppShell } from './layout/AppShell';
 
 /** Hash routing, so the single-file build works from a double-clicked file or any static folder. */
@@ -48,6 +50,8 @@ export function App() {
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/scoreboard" element={<ScoreboardPage />} />
           <Route path="/roadmap" element={<RoadmapPage />} />
+          {/* Unlisted: no menu entry, open to anyone with the link. Hidden, not secured. */}
+          <Route path={OPPORTUNITY_RADAR_PATH} element={<RadarPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AppShell>
