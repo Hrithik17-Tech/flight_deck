@@ -136,10 +136,10 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
   },
   {
     path: OPPORTUNITY_RADAR_PATH,
-    runsOn: 'Two scouts: Work Discovery reads TDRF, JIRA and Mochi; the Digivarsity scout runs the read-only baseline SQL (Q1–Q9) on a replica.',
-    data: 'Totals only, groups under 5 hidden: lead clock, funnel, apply black hole, chat gaps, Notify Me, employer desk, content QA.',
+    runsOn: 'Three scouts: Work Discovery reads TDRF, JIRA and Mochi; product scouts run read-only SQL (Digivarsity Q1–Q9) on a replica; the Market Scout reads public sources (M1–M9) on a schedule, as dry-run automations.',
+    data: 'Inside: totals only, groups under 5 hidden. Outside: signal cards with source link and date (real public news in this demo); scores are samples.',
     messages: 'Each board pick becomes a normal FlightDeck request with every gate; the 30-day result goes to the Auditor.',
-    rules: 'Rank = (value × confidence × risk factor − first-year cost) ÷ weeks to proof. Unlisted page: hidden, not secured.',
+    rules: 'Rank = (value × confidence × risk factor − first-year cost) ÷ weeks to proof; threats count enrolments at risk; money with no Finance line is not counted. Radar layout is pure (domain/radarScope.ts). Radar automations (domain/radarAutomations.ts) are separate from Tech’s: dry run first, switch on after one, “ask” keeps the approval, daily cap, board seats and pipeline owner manage. Unlisted page: hidden, not secured.',
   },
 ];
 

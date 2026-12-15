@@ -16,6 +16,8 @@ const LINES: [string, string][] = [
   ['First-year cost', `build people-days × ${DAY_H} h × ${rupees(HOUR)} (${rupees(DAY_H * HOUR)} a day) + agent and cloud ₹ for a year`],
   ['Net first year', 'expected a year − first-year cost'],
   ['Rank', 'net first year ÷ weeks to first proof (at least 1). Ideas waiting on an outside decision are shown, never ranked onto the board.'],
+  ['Threats', 'scored the same way, with enrolments at risk: the result is value protected'],
+  ['No Finance line yet', 'licence, contract and fee money is shown but not counted until Finance adds a line to the rate card'],
 ];
 
 /** How the score works. Simple view: one line. Expert view: the whole formula with the rate card. */
@@ -26,7 +28,7 @@ export function ScoreHow() {
       <Card className="flex items-start gap-3">
         <Calculator size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
         <p className="text-[13.5px] text-ink-2">
-          Each extra enrolment is worth {rupees(ENROL)} to TLE, so 10 more a month is {rupeesShort(TEN_A_MONTH)} a year. We take off what it costs to build and run, and favour ideas we can prove fastest.
+          Each extra enrolment is worth {rupees(ENROL)} to TLE, so 10 more a month is {rupeesShort(TEN_A_MONTH)} a year. We take off what it costs to build and run, and favour ideas we can prove fastest. A threat counts the enrolments it would cost us. Money with no Finance line yet is shown, not counted.
         </p>
       </Card>
     );

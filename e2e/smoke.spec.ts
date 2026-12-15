@@ -46,12 +46,12 @@ test('every screen renders with a heading and no errors', async ({ page }) => {
 test('the Opportunity Radar opens from its link for any seat and is not in the menu', async ({ page }) => {
   for (const persona of ['asha', 'rajiv']) {
     const errors = await open(page, '/opportunity-radar', persona);
-    await expect(page.locator('main h1').first()).toHaveText('New work that grows Digivarsity');
+    await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
     expect(errors, persona).toEqual([]);
     await expect(page.locator('nav[aria-label="Main"] a[href*="opportunity-radar"]')).toHaveCount(0);
   }
   await page.reload();
-  await expect(page.locator('main h1').first()).toHaveText('New work that grows Digivarsity');
+  await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
 });
 
 test('on the Opportunity Radar only board seats can pick, and others are told why', async ({ page }) => {
@@ -63,6 +63,69 @@ test('on the Opportunity Radar only board seats can pick, and others are told wh
   await expect(page.getByTestId('radar-board-note')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pick', exact: true }).first().click();
   await expect(page.getByText('Nightly content QA: picked by the board')).toBeVisible();
+});
+
+test('the Opportunity Radar shows the market: a radar of dots, real outside signals, bets and threats', async ({ page }) => {
+  const errors = await open(page, '/opportunity-radar', 'rajiv', '&depth=expert');
+  const scope = page.getByTestId('radar-scope');
+  await expect(scope).toBeVisible();
+  expect(await page.getByTestId('radar-blip').count()).toBeGreaterThan(15);
+
+  // A dot explains itself alongside, and jumps to its card.
+  await page.getByRole('button', { name: /^Tender desk\./ }).click();
+  await expect(page.getByTestId('radar-selected')).toContainText('Tender desk');
+  await expect(page.getByTestId('radar-selected')).toContainText('needs a Finance line');
+  await page.getByTestId('radar-selected').getByRole('button', { name: 'Open its card' }).click();
+  await expect(page.getByRole('tab', { name: /New business/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#idea-tender-desk')).toBeInViewport();
+
+  // Outside signals link to their public source safely.
+  const firstSource = page.getByTestId('market-signal').first().locator('a[target="_blank"]');
+  await expect(firstSource).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(firstSource).toHaveAttribute('href', /^https:\/\//);
+
+  await page.getByRole('tab', { name: /Threats/ }).click();
+  await expect(page.locator('#idea-ai-counsellors')).toContainText('a year protected');
+
+  // The growth crew: agents and the people who decide, and automations that start as dry runs.
+  expect(await page.getByTestId('growth-node').count()).toBe(7);
+  expect(await page.getByTestId('growth-automation').count()).toBeGreaterThan(5);
+  expect(errors).toEqual([]);
+});
+
+test('in Simple view the Opportunity Radar stays calm: three outside signals first, each automation on one row', async ({ page }) => {
+  await open(page, '/opportunity-radar', 'rohan');
+  await expect(page.getByTestId('market-signal')).toHaveCount(3);
+  await page.getByRole('button', { name: /^Show all \d+$/ }).click();
+  expect(await page.getByTestId('market-signal').count()).toBeGreaterThan(3);
+  await expect(page.getByTestId('growth-automation')).toHaveCount(8);
+});
+
+test('Radar automations: a dry run first, then switch on and run; other seats only look', async ({ page }) => {
+  await open(page, '/opportunity-radar', 'rajiv', '&depth=expert');
+  const row = page.getByTestId('growth-automation').filter({ hasText: 'When the board picks an idea' });
+  await expect(row).toHaveAttribute('data-status', 'trial');
+  await expect(row.getByRole('button', { name: 'Switch on' })).toBeDisabled();
+
+  await row.getByRole('button', { name: 'Dry run', exact: true }).click();
+  await expect(row).toContainText('Dry run: would file 1 board pick as a FlightDeck request: Work Discovery heat map');
+  await row.getByRole('button', { name: 'Switch on' }).click();
+  await expect(row).toHaveAttribute('data-status', 'on');
+  await row.getByRole('button', { name: 'Run now' }).click();
+  await expect(row).toContainText('Done: file 1 board pick');
+  await expect(page.getByTestId('radar-automations-summary')).toContainText('1 on');
+
+  await row.getByRole('button', { name: 'Pause' }).click();
+  await expect(row).toHaveAttribute('data-status', 'paused');
+
+  await row.getByRole('button', { name: 'Switch on again' }).click();
+  await row.getByRole('button', { name: 'Run now' }).click();
+  await expect(row.getByRole('listitem').first()).toContainText('Nothing to do: the board has not picked anything new');
+
+  await open(page, '/opportunity-radar', 'asha');
+  await expect(page.getByTestId('radar-automations-note')).toContainText('Only the board and the pipeline owner');
+  await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Dry run', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Dry-run all' })).toBeDisabled();
 });
 
 test('in-app navigation never leaves a blank page', async ({ page }) => {

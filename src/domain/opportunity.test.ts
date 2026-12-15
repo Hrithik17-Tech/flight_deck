@@ -37,7 +37,7 @@ const idea = (id: string, over: Partial<Opportunity> = {}): Opportunity => ({
   title: id,
   plain: `${id} in plain words`,
   kind: 'leak',
-  scout: 'outside',
+  scout: 'product',
   signals: ['Q1'],
   stage: 'scored',
   ...inputs(),

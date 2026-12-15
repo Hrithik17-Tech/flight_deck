@@ -2,18 +2,23 @@ import { ROLES } from './roles';
 import type { Role } from './types';
 
 /**
- * Opportunity Radar: Stage 0 "Discover" of the recipe. Scouts spot leaks (people we lose) and gaps
- * (demand we can't serve); each idea is scored in rupees with the Finance rate card; the monthly
+ * Opportunity Radar: Stage 0 "Discover" of the recipe. Scouts spot leaks (people we lose), gaps
+ * (demand we can't serve), new business (bets the market scouts find) and threats (moves by others,
+ * scored as value protected); each idea is scored in rupees with the Finance rate card; the monthly
  * Opportunity Board picks the top 3; the pipeline builds each in ≤2 weeks; a 30-day test decides.
- * Spec: AIdeathon-2026/Build phase/Opportunity Radar/RADAR-SPEC.md. Pure and immutable.
+ * Spec: AIdeathon-2026/Build phase/Opportunity Radar/RADAR-SPEC.md and Outside-In_New-Business-for-TLE.docx.
+ * Pure and immutable.
  */
 
-export type OpportunityKind = 'leak' | 'gap';
-export type ScoutId = 'inside' | 'outside';
+export type OpportunityKind = 'leak' | 'gap' | 'bet' | 'threat';
+/** inside: Work Discovery in TLE. product: one per app (Digivarsity, CRM, UMS, LMS). market: outside TLE (M1–M9). */
+export type ScoutId = 'inside' | 'product' | 'market';
 export type RiskLevel = 'low' | 'medium' | 'high';
 export type ConfidenceBasis = 'measured' | 'estimated' | 'hunch';
 export type OpportunityStage = 'spotted' | 'scored' | 'board_pick' | 'building' | 'testing' | 'scaled' | 'killed';
 export type SignalId = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Q5' | 'Q6' | 'Q7' | 'Q8' | 'Q9';
+/** The market scout's outside watches (see market.ts). */
+export type WatchId = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8' | 'M9';
 
 export interface ScoreInputs {
   extraEnrolmentsPerMonth: number;
@@ -41,6 +46,12 @@ export interface Opportunity extends ScoreInputs {
   parked?: boolean;
   /** Set when someone outside TLE Tech must say yes first, eg PhysicsWallah. */
   needsOutsideDecision?: string;
+  /** Market watches (M1–M9) that found it. */
+  watches?: readonly WatchId[];
+  /** Money not on the rate card yet, eg "Licence fee": scored on rate-card money only until Finance adds a line. */
+  needsFinanceLine?: string;
+  /** When its outside window closes (a tender, an admission round), in ms. */
+  windowCloses?: number;
 }
 
 export interface RadarRates {

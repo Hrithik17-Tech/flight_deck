@@ -116,9 +116,9 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
   },
   {
     path: OPPORTUNITY_RADAR_PATH,
-    what: 'New work that grows Digivarsity: where we lose learners, and demand we can’t serve yet.',
-    steps: ['Start with this month’s board: the three best ideas.', 'Board members pick an idea to build, or park it for next month.', 'Each picked idea is built in two weeks and tested for 30 days.'],
-    words: [['Leak', 'people we already reach but lose, like a learner who never gets a reply.'], ['Gap', 'demand we can’t serve yet, like a program nobody offers.']],
+    what: 'New work that grows TLE: inside, in our apps, and in the market outside.',
+    steps: ['The radar shows every idea as a dot: pick one to see it.', 'Board members pick from this month’s three best ideas, or park one for next month.', 'Agents watch and draft; people decide. Each pick is built in two weeks and tested for 30 days.'],
+    words: [['Leak', 'people we already reach but lose, like a learner who never gets a reply.'], ['Gap', 'demand we can’t serve yet, like a program nobody offers.'], ['New business', 'a new customer or new money found outside, like a university or a tender.'], ['Threat', 'a move by others that could cost us learners.']],
   },
 ];
 

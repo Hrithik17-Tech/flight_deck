@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'framer-motion';
 import { useCallback, useMemo } from 'react';
 import { PLAYABLE, personaById } from '../data/people';
 import { missionsFor } from '../domain/missions';
@@ -43,6 +44,13 @@ export function useNow(): number {
 
 export function useEra() {
   return useStore((s) => s.sim.era);
+}
+
+/** Animations are on unless the OS or the person's own setting asks for reduced motion. */
+export function useMotionOn(): boolean {
+  const osReduce = useReducedMotion();
+  const prefReduce = useStore((s) => s.prefs.reduceMotion);
+  return !osReduce && !prefReduce;
 }
 
 export function useExpert(): boolean {
