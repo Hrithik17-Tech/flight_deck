@@ -57,6 +57,7 @@ const ARCH_SRC: TeamSource = {
 };
 
 const CODING_SRC: TeamSource = { title: 'Coding Agent (POA team)', kind: 'doc', file: 'agent-cards/sources/Coding-Agent.md' };
+const TESTING_SRC: TeamSource = { title: 'Testing Agent (POA team)', kind: 'doc', file: 'agent-cards/sources/Testing-Agent.md' };
 
 export const TEAM_BUILDS: TeamBuild[] = [
   {
@@ -277,6 +278,51 @@ export const TEAM_BUILDS: TeamBuild[] = [
     limits: ['Not hosted yet', 'Pull request review is not a pipeline stage yet'],
     ownerDecisions: ['Provide a Docker host and a GitHub token with write access', 'Issue its POA token and register its address in POA'],
   },
+  {
+    id: 'testing-agent',
+    name: 'Testing Agent (POA team, owner Dhruv Patel)',
+    what: 'Takes the commit the Coding Agent delivered, runs the repo’s own checks on exactly that commit in a sandbox, and either hands it on as tested or sends back only what the change broke.',
+    status: 'built',
+    statusNote: 'Code built with 8 tests against a real git remote. Not hosted yet: it needs a Docker host and a GitHub token with read access. Dhruv’s own test agent (API, browser and load tools for people testing through Claude) stays separate and plugs in through the repo.',
+    source: TESTING_SRC,
+    fills: [
+      { agentId: 'testing', how: 'The pipeline’s test stage: build, tests and lint on the delivered commit, the repo’s own API or browser suites, smoke checks on the branch preview, then TESTED or REWORK.' },
+    ],
+    flow: [
+      { step: 'Receive', detail: 'handoff CODED from the Coding Agent with repo, branch, commit and ticket; POA gets a copy.' },
+      { step: 'Check out', detail: 'Clones read-only and checks out the exact commit that was delivered, not whatever the branch holds later.' },
+      { step: 'Run the checks', detail: 'Build, tests and lint for every toolchain, plus the commands listed in .testing-agent.json (API, contract or browser suites).' },
+      { step: 'Compare with the base', detail: 'Anything that fails is run again on the base branch: failures that were already there are notes, not rework.' },
+      { step: 'Smoke the preview', detail: 'When the branch has a running preview, the repo’s smoke checks (status and expected text).' },
+      { step: 'Decide', detail: 'TESTED to the handoff agent, or REWORK to the Coding Agent with each finding and its output. After 2 rounds, or with no tests at all, a person decides.' },
+    ],
+    can: [
+      'Test any language the Coding Agent can build',
+      'Tell a regression from a failure that was already on main',
+      'Ask a person through POA: send back, accept, or stop',
+    ],
+    cannot: [
+      'File Jira tickets or run load tests on its own: those stay a person’s decision',
+      'Push or change code',
+      'Pass a change whose checks are worse than the base',
+    ],
+    numbers: [
+      { label: 'AI cost per request', value: 'none: no model, the same commit always gets the same verdict' },
+      { label: 'Rework rounds', value: '2, then a person decides' },
+      { label: 'Automated tests', value: '8 passing' },
+    ],
+    runsOn: [
+      { label: 'Workers', value: 'Stateless; can share the Coding Agent’s Postgres (its own testing_* tables)' },
+      { label: 'Sandbox', value: 'A Docker container per run, no secrets, no git metadata' },
+    ],
+    gates: [
+      { theirs: 'REWORK to coding', ours: 'Sent back by testing, counted by POA’s monitor (a loop raises a problem)' },
+      { theirs: 'Question after the rework limit or with no tests', ours: 'Agent question to the owner, with options' },
+      { theirs: 'handoff TESTED to the handoff agent', ours: 'H5 · the requester accepts in UAT' },
+    ],
+    limits: ['Not hosted yet', 'The handoff agent does not exist yet; POA records TESTED meanwhile', 'Previews per branch are not set up'],
+    ownerDecisions: ['Provide a Docker host and a GitHub token with read access', 'Issue its POA token and register its address in POA', 'Point the Coding Agent at its address', 'Add the API and browser suites to each repo’s .testing-agent.json'],
+  },
 ];
 
 // ---------------------------------------------------------------- coverage
@@ -292,19 +338,20 @@ export interface CoverageRow {
   context: Cover;
   build: Cover;
   coding: Cover;
+  testing: Cover;
   note: string;
 }
 
 export const COVERAGE: CoverageRow[] = [
-  { role: 'Intake', agentId: 'intake', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', coding: 'none', note: 'POA parses any format; picking items (H0) and Google Chat, email and the Request app stay with Intake.' },
-  { role: 'Requirements', agentId: 'requirements', poa: 'full', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', coding: 'none', note: 'POA’s requirement and gap analysis; the Architecture Agent’s digest tags facts stated or inferred.' },
-  { role: 'UX/UI', agentId: 'uxui', poa: 'none', uiux: 'full', architecture: 'none', context: 'none', build: 'none', coding: 'none', note: 'POA’s design agent is the UX/UI agent the jury asked for first.' },
-  { role: 'Specs & Architect', agentId: 'specs', poa: 'partial', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', coding: 'none', note: 'POA plans the tasks; the Architecture Agent writes the architecture. Nobody yet writes the test plan and unit tests first.' },
-  { role: 'Architecture', agentId: 'architecture', poa: 'none', uiux: 'none', architecture: 'full', context: 'none', build: 'none', coding: 'none', note: 'Built ahead of Phase 2.' },
-  { role: 'AWS DevOps', agentId: 'devops', poa: 'none', uiux: 'none', architecture: 'none', context: 'partial', build: 'partial', coding: 'none', note: 'The relay covers knowledge freshness and branch + PR; scan summaries, promotions, rollback and releases are not built.' },
-  { role: 'Coding', agentId: 'coding', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'full', coding: 'full', note: 'The POA team’s Coding Agent is built and tested (not hosted yet); the Build Agent is a design. POA routes the work to it.' },
-  { role: 'Testing', agentId: 'testing', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'partial', coding: 'none', note: 'POA verifies results and runs tests; hidden acceptance tests, UAT guides and load tests are not built.' },
-  { role: 'Flight Control', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', coding: 'none', note: 'POA has an orchestrator with gates A and B; H0–H6, L0–L4, walls, budgets and the black box are FlightDeck’s.' },
+  { role: 'Intake', agentId: 'intake', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', coding: 'none', testing: 'none', note: 'POA parses any format; picking items (H0) and Google Chat, email and the Request app stay with Intake.' },
+  { role: 'Requirements', agentId: 'requirements', poa: 'full', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', coding: 'none', testing: 'none', note: 'POA’s requirement and gap analysis; the Architecture Agent’s digest tags facts stated or inferred.' },
+  { role: 'UX/UI', agentId: 'uxui', poa: 'none', uiux: 'full', architecture: 'none', context: 'none', build: 'none', coding: 'none', testing: 'none', note: 'POA’s design agent is the UX/UI agent the jury asked for first.' },
+  { role: 'Specs & Architect', agentId: 'specs', poa: 'partial', uiux: 'none', architecture: 'partial', context: 'none', build: 'none', coding: 'none', testing: 'none', note: 'POA plans the tasks; the Architecture Agent writes the architecture. Nobody yet writes the test plan and unit tests first.' },
+  { role: 'Architecture', agentId: 'architecture', poa: 'none', uiux: 'none', architecture: 'full', context: 'none', build: 'none', coding: 'none', testing: 'none', note: 'Built ahead of Phase 2.' },
+  { role: 'AWS DevOps', agentId: 'devops', poa: 'none', uiux: 'none', architecture: 'none', context: 'partial', build: 'partial', coding: 'none', testing: 'none', note: 'The relay covers knowledge freshness and branch + PR; scan summaries, promotions, rollback and releases are not built.' },
+  { role: 'Coding', agentId: 'coding', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'full', coding: 'full', testing: 'none', note: 'The POA team’s Coding Agent is built and tested (not hosted yet); the Build Agent is a design. POA routes the work to it.' },
+  { role: 'Testing', agentId: 'testing', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'partial', coding: 'none', testing: 'partial', note: 'The POA team’s Testing Agent (owner Dhruv Patel) tests each delivered commit and sends regressions back; hidden acceptance tests, UAT guides and load tests are not built.' },
+  { role: 'Flight Control', poa: 'partial', uiux: 'none', architecture: 'none', context: 'none', build: 'none', coding: 'none', testing: 'none', note: 'POA has an orchestrator with gates A and B; H0–H6, L0–L4, walls, budgets and the black box are FlightDeck’s.' },
 ];
 
 // ---------------------------------------------------------------- conflicts to settle

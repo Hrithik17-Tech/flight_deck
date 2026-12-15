@@ -60,7 +60,7 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
   {
     path: '/team',
     runsOn: 'Read from the developers’ own documents: POA handbook, Repo-Agent-Relay and the Architecture Agent doc.',
-    data: '6 builds × 9 Blueprint roles; 16 conflicts, each with source quotes and a proposed fix.',
+    data: '7 builds × 9 Blueprint roles; 16 conflicts, each with source quotes and a proposed fix.',
     messages: 'POA manifests (TOML) and agent cards (JSON) map onto one card format.',
     rules: 'Team agents join as Trial or Shadow; nothing goes Live without the pipeline owner.',
   },
