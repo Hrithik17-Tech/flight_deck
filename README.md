@@ -73,10 +73,12 @@ the same for every super admin session. On each card you press the job that fits
 (Fit & Size), **Draft a proposal** (Proposal), **Write the lesson** (Win/Loss) or **Check project memory**. The
 server builds the job from the database (the page only names the card and the job), saves the reply with the
 card, and shows it there and in the card's **case file** (Expert view also shows the exact job the agent got).
-Agents suggest; a person sets the score (which clears the starter *sample* numbers) and picks from the board.
+It starts empty: only real cards and signals go here (**New idea**, **Add a signal**). Agents suggest; a
+person sets the score and picks from the board.
 **Ask the Market Scout** reads the open outside signals; **Add a signal** stores a public news item with its link.
 
-**Understand this module** (`#/opportunity-radar/understand`) opens the walkthrough on sample data: the radar,
+**Understand this module** (`#/opportunity-radar/understand`) opens the walkthrough on sample data (every
+sample card and signal lives only there): the radar,
 the growth crew, Radar automations, the loop, how the score works and the scouts' rules. Nothing there is saved.
 
 ### Radar agents in Open WebUI

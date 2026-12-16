@@ -93,6 +93,7 @@ export function LiveRadarPage() {
   const ofKind = (k: OpportunityKind) => radar.ranked.filter((r) => r.idea.kind === k);
   const samples = radar.ideas.filter((i) => i.sample && i.stage !== 'spotted').length;
   const scanning = radar.busy.has(SCAN_KEY);
+  const openSignals = radar.signals.filter((x) => !x.missed).length;
 
   const header = (
     <PageHeader
@@ -110,7 +111,7 @@ export function LiveRadarPage() {
     >
       {radar.load.status === 'ready' && samples > 0 && (
         <p className="mt-4 text-[13px] text-muted" data-testid="radar-samples-left">
-          {samples} {samples === 1 ? 'card still has' : 'cards still have'} the starter sample numbers. Size each with Fit & Size, then set its score.
+          {samples} {samples === 1 ? 'card still has' : 'cards still have'} sample numbers. Size each with Fit & Size, then set its score.
         </p>
       )}
     </PageHeader>
@@ -146,12 +147,23 @@ export function LiveRadarPage() {
         <LiveBoard ranked={radar.ranked} board={radar.board} latest={latest} busy={radar.busy} handlers={handlers} move={radar.move} park={radar.park} />
       </Section>
 
-      <Section title="The radar" subtitle="Where each card came from, and how close it is to being built. Pick a dot to see it.">
-        <RadarScope blips={blips} ranked={radar.ranked} signals={radar.signals} boardIds={boardIds} onOpen={jump.open} />
-      </Section>
+      {blips.length > 0 && (
+        <Section title="The radar" subtitle="Where each card came from, and how close it is to being built. Pick a dot to see it.">
+          <RadarScope blips={blips} ranked={radar.ranked} signals={radar.signals} boardIds={boardIds} onOpen={jump.open} />
+        </Section>
+      )}
 
       <Section title="Every card" subtitle="Each card offers the agent jobs that fit its stage. Its newest answer shows on it; the rest are in its case file.">
-        <Tabs className="mb-4" value={kind} onChange={setKind} tabs={KINDS.map((k) => ({ id: k, label: k === 'bet' ? KIND_LABEL.bet : `${KIND_LABEL[k]}s`, count: ofKind(k).length }))} />
+        {radar.ideas.length === 0 ? (
+          <EmptyState
+            icon={<Plus size={22} />}
+            title="No cards yet"
+            body={<span data-testid="radar-no-cards">The live Radar starts empty: only real ideas go here. Add one, size it with Fit & Size, then set its score. The sample cards are in “Understand this module”.</span>}
+            action={<Button variant="primary" icon={<Plus size={15} />} onClick={() => setAddingIdea(true)}>Add the first card</Button>}
+          />
+        ) : (
+          <Tabs className="mb-4" value={kind} onChange={setKind} tabs={KINDS.map((k) => ({ id: k, label: k === 'bet' ? KIND_LABEL.bet : `${KIND_LABEL[k]}s`, count: ofKind(k).length }))} />
+        )}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {ofKind(kind).map((item) => (
             <LiveIdeaCard
@@ -173,14 +185,23 @@ export function LiveRadarPage() {
         actions={
           <>
             <Button size="sm" icon={<Newspaper size={14} />} onClick={() => setAddingSignal(true)}>Add a signal</Button>
-            <Button size="sm" variant="primary" icon={scanning ? <Loader2 size={14} className="animate-spin" /> : <Telescope size={14} />} disabled={scanning} onClick={radar.scan} data-testid="radar-scan">
+            <Button size="sm" variant="primary" icon={scanning ? <Loader2 size={14} className="animate-spin" /> : <Telescope size={14} />} disabled={scanning || openSignals === 0} title={openSignals === 0 ? 'Add a signal first: the scout reads only what is saved here.' : undefined} onClick={radar.scan} data-testid="radar-scan">
               {JOB_INFO.scan.label}
             </Button>
           </>
         }
       >
         {lastScan && <div className="mb-4" data-testid="radar-last-scan"><RunNote run={lastScan} /></div>}
-        <SignalFeed signals={radar.signals} ideas={radar.ideas} onOpen={jump.open} />
+        {radar.signals.length === 0 ? (
+          <EmptyState
+            icon={<Newspaper size={22} />}
+            title="No outside signals yet"
+            body={<span data-testid="radar-no-signals">Add a public news item with its link: a UGC notice, a tender, a competitor’s launch. Then ask the Market Scout which matter.</span>}
+            action={<Button icon={<Newspaper size={15} />} onClick={() => setAddingSignal(true)}>Add a signal</Button>}
+          />
+        ) : (
+          <SignalFeed signals={radar.signals} ideas={radar.ideas} onOpen={jump.open} />
+        )}
       </Section>
 
       <Section title="Agent activity" subtitle="Every run, newest first. Each is also in its card’s case file.">

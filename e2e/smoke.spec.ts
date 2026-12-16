@@ -330,7 +330,7 @@ test('the live Radar works on the server’s cards: Fit & Size checks project me
   const panel = page.getByTestId('agents-panel');
   await expect(panel).toContainText('All 4 agents ready');
   await expect(panel).toContainText('alumni: up to date');
-  await expect(page.getByTestId('radar-samples-left')).toContainText('2 cards still have the starter sample numbers');
+  await expect(page.getByTestId('radar-samples-left')).toContainText('2 cards still have sample numbers');
 
   const card = page.getByTestId('live-board').getByTestId('idea-card').filter({ hasText: 'Same-day employer desk' });
   await card.getByRole('button', { name: 'Size it' }).click();
@@ -351,6 +351,20 @@ test('the live Radar works on the server’s cards: Fit & Size checks project me
   await page.getByTestId('radar-scan').click();
   await expect(page.getByTestId('radar-last-scan')).toContainText('Market Scout says: The NSDC tender matters most');
   expect(seen.posts[2]?.url).toBe('/api/radar/scan');
+  expect(errors).toEqual([]);
+});
+
+test('the live Radar starts empty: no sample cards or signals, just a way to add real ones', async ({ page }) => {
+  await mockLiveRadar(page);
+  await page.route('**/api/radar/board', (r) => r.fulfill(ok({ ideas: [], signals: [], runs: [] })));
+  const errors = await open(page, '/opportunity-radar', 'rohan', '', 'mocked');
+  await expect(page.getByTestId('radar-no-cards')).toBeVisible();
+  await expect(page.getByTestId('radar-no-signals')).toBeVisible();
+  await expect(page.getByTestId('idea-card')).toHaveCount(0);
+  await expect(page.getByTestId('radar-scope')).toHaveCount(0);
+  await expect(page.getByTestId('radar-samples-left')).toHaveCount(0);
+  await expect(page.getByTestId('radar-scan')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add the first card' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
