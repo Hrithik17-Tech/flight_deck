@@ -75,7 +75,7 @@ export function TeamPage() {
         eyebrow="Team agents"
         icon={<Hammer size={14} />}
         title="What our developers built, and where it fits"
-        lede="Seven builds from the team’s own agent pages: POA with its UI/UX Design Agent, Coding Agent and Testing Agent, the Architecture Agent, and the Repo Agent Relay’s Context and Build agents. FlightDeck plugs each into the crew, maps its gates onto ours, and lists what the team still has to settle."
+        lede="Eight builds from the team’s own agent pages: POA with its UI/UX Design, Coding, Testing and Handoff Agents, the Architecture Agent, and the Repo Agent Relay’s Context and Build agents. FlightDeck plugs each into the crew, maps its gates onto ours, and lists what the team still has to settle."
         actions={
           <>
             <LinkButton to="/hangar/import" variant="secondary" icon={<Upload size={15} />}>

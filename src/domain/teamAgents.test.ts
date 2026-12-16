@@ -18,6 +18,7 @@ describe('team builds', () => {
     expect(buildById('coding-agent')?.status).toBe('built');
     expect(buildsFor('coding').map((b) => b.id)).toEqual(['build-agent', 'coding-agent']);
     expect(buildById('testing-agent')?.status).toBe('built');
+    expect(buildById('handoff-agent')?.status).toBe('built');
     expect(buildsFor('testing').map((b) => b.id)).toContain('testing-agent');
     expect(buildsFor('uxui').map((b) => b.id)).toEqual(['uiux-design']);
   });

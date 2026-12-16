@@ -57,6 +57,7 @@ const ARCH_SRC: TeamSource = {
 };
 
 const CODING_SRC: TeamSource = { title: 'Coding Agent (POA team)', kind: 'doc', file: 'agent-cards/sources/Coding-Agent.md' };
+const HANDOFF_SRC: TeamSource = { title: 'Handoff Agent (POA team)', kind: 'doc', file: 'agent-cards/sources/Handoff-Agent.md' };
 const TESTING_SRC: TeamSource = { title: 'Testing Agent (POA team)', kind: 'doc', file: 'agent-cards/sources/Testing-Agent.md' };
 
 export const TEAM_BUILDS: TeamBuild[] = [
@@ -322,6 +323,41 @@ export const TEAM_BUILDS: TeamBuild[] = [
     ],
     limits: ['Not hosted yet', 'The handoff agent does not exist yet; POA records TESTED meanwhile', 'Previews per branch are not set up'],
     ownerDecisions: ['Provide a Docker host and a GitHub token with read access', 'Issue its POA token and register its address in POA', 'Point the Coding Agent at its address', 'Add the API and browser suites to each repo’s .testing-agent.json'],
+  },
+  {
+    id: 'handoff-agent',
+    name: 'Handoff Agent (POA team)',
+    what: 'The last stage: when testing passes it opens the pull request, then reports the request delivered only after a person merges it. It never merges.',
+    status: 'built',
+    statusNote: 'Code built with 4 tests, and checked end to end on one machine with the real Coding and Testing agents and POA: branch, code, test, rework, fix, test, pull request, merge, request completed. Not hosted yet: it needs a GitHub token that may open pull requests. No owner yet.',
+    source: HANDOFF_SRC,
+    fills: [
+      { agentId: 'devops', how: 'The pull request at the end of the pipeline: ticket, summary, tests and check results in it, then delivery once a person merges.' },
+    ],
+    flow: [
+      { step: 'Receive', detail: 'handoff TESTED from the Testing Agent with repo, branch, commit, ticket and the check results; POA gets a copy.' },
+      { step: 'Open the pull request', detail: 'Title from the ticket; the body links the request and lists what changed, the tests added and what testing checked. An open one gets the new results as a comment.' },
+      { step: 'Wait for a person', detail: 'Tells POA it waits for a review and merge, shown on the request page and on Live.' },
+      { step: 'Deliver', detail: 'Merged: DELIVERED to POA with who merged it. When every ticket of the request is delivered, POA completes it and frees its code.' },
+      { step: 'Closed without merging', detail: 'A person decides through POA: reopen the pull request, or stop.' },
+    ],
+    can: ['Open pull requests on GitHub', 'Reuse the open pull request when a change is tested again', 'Report who merged and the merge commit'],
+    cannot: ['Merge, approve or close a pull request: there is no merge call in it', 'Push code', 'Complete a request while one of its tickets is not merged'],
+    numbers: [
+      { label: 'AI cost per request', value: 'none: no model' },
+      { label: 'Checks open pull requests', value: 'every 2 minutes' },
+      { label: 'Automated tests', value: '4 passing' },
+    ],
+    runsOn: [
+      { label: 'Process', value: 'One small server and worker; it only calls GitHub’s API (no sandbox, no checkout)' },
+      { label: 'Database', value: 'Can share the Coding and Testing Agents’ Postgres (its own handoff_* tables)' },
+    ],
+    gates: [
+      { theirs: 'A person merges the pull request', ours: 'H4 · a reviewer who is not the author' },
+      { theirs: 'Question when a pull request is closed without merging', ours: 'Agent question with options: reopen or stop' },
+    ],
+    limits: ['Not hosted yet', 'GitHub only (CodeCommit is not supported yet)', 'No owner yet'],
+    ownerDecisions: ['Name an owner', 'Provide a GitHub token with pull-request access', 'Issue its POA token and point the Testing Agent at it'],
   },
 ];
 
