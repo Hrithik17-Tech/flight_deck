@@ -11,48 +11,69 @@ agents **read back** every instruction like pilots, every request has a **case f
 action goes into a **black box**. FlightDeck is where the people sit: they see everything, decide at
 every gate and can pause anything.
 
-> Everything runs in the browser on **made-up demo data**. No real request, person or system is
-> touched. Money and capacity figures come from the Idea Pitch and the jury response and are
+> The demo floor runs in the browser on **made-up demo data**. No real request, person or system is
+> touched. Sign-in and the Opportunity Radar's agents go through FlightDeck's API. Money and capacity figures come from the Idea Pitch and the jury response and are
 > **estimates (\*)** until the baseline is validated.
 
 ## Run it
 
+FlightDeck now has a server: **[flight_deck_backend](https://github.com/mdfakihTL/flight_deck_backend)**
+(sign-in, and the Opportunity Radar's agents and project memory). Run it next to the app:
+
 ```bash
+# 1. the API (in the flight_deck_backend folder): see its README
+npm run db:local && npm run db:setup && npm run dev      # http://localhost:8080
+
+# 2. the app (this folder)
 npm install
-npm run dev          # http://localhost:5180
+npm run dev          # http://localhost:5180 (Vite forwards /api to localhost:8080)
 npm test             # unit + store tests (Vitest)
-npm run coverage     # coverage for the domain engine and store
-npm run build        # ONE self-contained file: dist/index.html (double-click it, works offline)
-npm run e2e          # end-to-end tests in your installed Chrome (run npm run build first)
+npm run coverage     # coverage for the domain engine, store, auth and integrations
+npm run build        # ONE self-contained file: dist/index.html
+npm run e2e          # end-to-end tests in your installed Chrome (run npm run build first; the API is mocked)
 ```
 
-Requires Node 20+. The production build inlines fonts, code and styles into a single HTML file,
-so it can be copied to the presentation laptop and opened without a server or internet.
+Requires Node 20+. The build inlines fonts, code and styles into a single HTML file. Set
+`VITE_API_BASE_URL` at build time to the API's address; without it the app calls `/api` on its own address
+(the dev and preview servers forward that to `API_PROXY_TARGET`, default `http://localhost:8080`).
+
+### Sign-in
+
+Everyone signs in. There is one account per seat (the 11 people on the sign-in page; tapping a seat fills in
+its username) and one **super admin**. Passwords are made by the API (`npm run credentials:generate`) and
+handed out by the super admin.
+
+- A **seat account** sits in its own seat only: no seat switching, no "View as" or "Try as" buttons. Screens
+  outside the seat say who can open them.
+- The **super admin** can sit in any seat from the top bar, opens every screen (the seat still decides what
+  each screen shows inside), and is the only account that sees and opens the **Opportunity Radar** (menu group
+  "Super admin"). Everyone else gets "Only the super admin can open this", and the API refuses the Radar's calls
+  to any other sign-in.
+- A sign-in lasts 12 hours. Sign out from the seat menu in the top bar.
+
+### Deploy on Render
+
+`render.yaml` describes a **static site** (`flightdeck`): build `npm ci --include=dev && npm run build`,
+publish `dist`. Set `VITE_API_BASE_URL` to the API's Render address (for example
+`https://flightdeck-api.onrender.com`) and put this site's address in the API's `CORS_ORIGINS`. Hash routing
+keeps every screen on the one `index.html`, so no rewrite rules are needed.
 
 ### Radar agents in Open WebUI
 
 The Opportunity Radar's AI steps are done by four agents in TLE's Open WebUI: Market Scout, Fit & Size,
-Proposal and Win/Loss (defined in `src/data/radarAgents.json`). Flight Control's steps use no AI.
+Proposal and Win/Loss (defined in `radarAgents.json`, kept in both repos). Flight Control's steps use no AI.
 
-1. Copy `.env.example` to `.env` and fill in `OPENWEBUI_BASE_URL` and `OPENWEBUI_API_KEY`. `.env` is git-ignored.
-2. `npm run agents:sync` creates or updates the four agents (private to the key's owner) and checks each one answers.
-   `npm run agents:check` only checks.
-3. `npm run dev` or `npm run preview`, then test a Radar automation: the agent's reply appears under the run.
+The browser never holds a key. It calls FlightDeck's API (`/api/radar/...`, super admin only), which holds the
+Open WebUI key and the Radar's project memory key, checks each request (only the four agents, one question of
+a sensible length) and passes back only the agent's reply. `npm run agents:sync` on the API creates or updates
+the agents. Without the API, the Radar says its agents are not connected and runs show their sample text.
+Agents only suggest: their replies are shown to people and never post, send or switch anything on.
 
-The browser never holds the key. It calls `/owui` on FlightDeck's own server, and the relay in
-`openwebui-relay.ts` adds the key only for requests from this computer and FlightDeck's own page, to the four
-Radar agents, as one short question. Opened as a plain file (`dist/index.html`), there is no relay: the Radar
-says its agents are not connected and runs show their sample text. Agents only suggest: their replies are
-shown to people and never post, send or switch anything on.
-
-**Project memory.** Before Fit & Size sizes a card or Proposal drafts one, Flight Control asks the team's
-project memory (a code knowledge graph of TLE's projects, over MCP) what the platform already has that the idea
-could reuse. The answer goes into the agent's job as a `<memory>` block, fenced as outside data. Market Scout
-and Win/Loss don't use it. Put `PROJECT_MEMORY_URL` and `PROJECT_MEMORY_KEY` in `.env` (use the Coding agent's
-key for now). The page sends only the agent and its idea cards to `/memory/ask`; the relay asks project
-memory's expert (`ask_project`) the agent's fixed question from `radarAgents.json`, so the page can never ask
-anything else. Without these settings, or if project memory doesn't answer, the agent still runs, from the
-card alone, and the run says so.
+**Project memory.** Before Fit & Size sizes a card or Proposal drafts one, the API asks the team's project
+memory (a code knowledge graph of TLE's projects: `alumni` and `trainers_portal_android`) what the platform
+already has. It uses the Radar's own key, tags each call `RADAR-<card id>` as the project memory guide asks,
+and asks only the agent's fixed question plus the cards. Answers marked *unconfirmed* reach the agent as leads,
+not facts, and the run says so. If project memory doesn't answer, the agent still runs from the card alone.
 
 ### Handy links for the demo
 
@@ -60,7 +81,7 @@ Add options to the address (before the `#`):
 
 | Option | Example | Effect |
 |---|---|---|
-| `as` | `?as=kabir` | Start as a persona (asha, rohan, kabir, farah, ishita, vikram, rajiv, neha, sam, imran, meera) |
+| `as` | `?as=kabir` | Super admin only: start in a seat (asha, rohan, kabir, farah, ishita, vikram, rajiv, neha, sam, imran, meera). A seat account always sits in its own seat. |
 | `era` | `?era=scale` | Start in a roadmap phase: `pilot`, `scale`, `company`, `unified` |
 | `theme` | `?theme=night` | `day`, `night` or `auto` |
 | `depth` | `?depth=expert` | `simple` (plain words) or `expert` (IDs, readbacks, SQL, models, tokens) |

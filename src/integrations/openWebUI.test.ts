@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { agentForCrew, askAgent, checkAgents, MAX_REPLY_CHARS, OWUI_PROXY, RADAR_AGENTS, readCompletion, shortAgentName } from './openWebUI';
+import { agentForCrew, askAgent, checkAgents, MAX_REPLY_CHARS, RADAR_AGENTS, shortAgentName, tidyReply } from './openWebUI';
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const completion = (content: unknown) => ({ choices: [{ message: { role: 'assistant', content } }] });
+const ok = (data: unknown): Response => json({ success: true, data });
+const err = (status: number, code: string, message: string): Response => json({ success: false, error: { code, message } }, status);
 
 describe('which Radar crew members are AI agents in Open WebUI', () => {
   it('maps each AI crew member to its Open WebUI agent, and Flight Control to none', () => {
@@ -20,63 +21,60 @@ describe('which Radar crew members are AI agents in Open WebUI', () => {
   });
 });
 
-describe('reading an Open WebUI answer', () => {
-  it('takes the first choice’s text, tidied', () => {
-    expect(readCompletion(completion('  Two signals matter.\n\nBoth are tenders.  '))).toBe('Two signals matter. Both are tenders.');
+describe('tidying an agent’s reply', () => {
+  it('makes it one paragraph', () => {
+    expect(tidyReply('  Two signals matter.\n\nBoth are tenders.  ')).toBe('Two signals matter. Both are tenders.');
   });
 
-  it('refuses anything that is not a chat answer', () => {
-    for (const bad of [null, 'text', {}, { choices: [] }, completion(42), completion('   ')]) expect(readCompletion(bad)).toBeNull();
+  it('refuses anything that is not text', () => {
+    for (const bad of [null, 42, {}, '   ']) expect(tidyReply(bad)).toBeNull();
   });
 
-  it('caps a long answer', () => {
-    const text = readCompletion(completion('word '.repeat(400)));
+  it('caps a long reply', () => {
+    const text = tidyReply('word '.repeat(400));
     expect(text?.length).toBeLessThanOrEqual(MAX_REPLY_CHARS);
     expect(text?.endsWith('…')).toBe(true);
   });
 });
 
 describe('asking an agent', () => {
-  it('posts the job to the agent through FlightDeck’s proxy and returns its answer', async () => {
-    const fetchImpl = vi.fn(async () => json(completion('I would flag the stipend rise.')));
-    const r = await askAgent('flightdeck-market-scout', 'TEST. Job: check policy watch.', fetchImpl);
+  it('posts the job to FlightDeck’s API (never to Open WebUI itself) and returns its reply', async () => {
+    const fetchImpl = vi.fn(async () => ok({ text: 'I would flag the stipend rise.' }));
+    const r = await askAgent('flightdeck-market-scout', 'TEST. Job: check policy watch.', { fetchImpl });
     expect(r).toEqual({ ok: true, text: 'I would flag the stipend rise.' });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`${OWUI_PROXY}/api/chat/completions`);
+    expect(url).toBe('/api/radar/agents/ask');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(String(init.body))).toEqual({ model: 'flightdeck-market-scout', stream: false, messages: [{ role: 'user', content: 'TEST. Job: check policy watch.' }] });
-    expect(new Headers(init.headers).get('Authorization')).toBeNull();
+    expect(JSON.parse(String(init.body))).toEqual({ agent: 'flightdeck-market-scout', prompt: 'TEST. Job: check policy watch.' });
   });
 
-  it('says plainly when the agent is missing from Open WebUI', async () => {
-    const r = await askAgent('flightdeck-fit-size', 'x', async () => json({ detail: 'Model not found' }, 400));
-    expect(r).toEqual({ ok: false, reason: expect.stringMatching(/agents:sync/) });
+  it('passes on the API’s reason when it fails', async () => {
+    expect(await askAgent('flightdeck-fit-size', 'x', { fetchImpl: async () => err(502, 'openwebui_failed', 'This agent is not in Open WebUI yet. Run npm run agents:sync on the server.') }))
+      .toEqual({ ok: false, reason: expect.stringMatching(/agents:sync/) });
+    expect(await askAgent('flightdeck-fit-size', 'x', { fetchImpl: async () => err(403, 'forbidden', 'Only the super admin can do this.') }))
+      .toEqual({ ok: false, reason: 'Only the super admin can do this.' });
   });
 
-  it('says plainly when the key is refused', async () => {
-    const r = await askAgent('flightdeck-fit-size', 'x', async () => json({ detail: 'Not authenticated' }, 401));
-    expect(r).toEqual({ ok: false, reason: expect.stringMatching(/refused/i) });
-  });
-
-  it('says it is not connected when no proxy answers (a page, not JSON)', async () => {
-    const r = await askAgent('flightdeck-fit-size', 'x', async () => new Response('<!doctype html>', { status: 200, headers: { 'Content-Type': 'text/html' } }));
+  it('says it is not connected when no API answers (a page, not JSON)', async () => {
+    const r = await askAgent('flightdeck-fit-size', 'x', { fetchImpl: async () => new Response('<!doctype html>', { status: 200, headers: { 'Content-Type': 'text/html' } }) });
     expect(r).toEqual({ ok: false, reason: expect.stringMatching(/not connected/i) });
   });
 
-  it('says so when Open WebUI cannot be reached or is too slow', async () => {
-    expect(await askAgent('a', 'x', async () => { throw new TypeError('Failed to fetch'); })).toEqual({ ok: false, reason: expect.stringMatching(/could not be reached/i) });
-    expect(await askAgent('a', 'x', async () => { throw new DOMException('timed out', 'TimeoutError'); })).toEqual({ ok: false, reason: expect.stringMatching(/too long/i) });
+  it('says so when the API cannot be reached or is too slow, and when the reply is empty', async () => {
+    expect(await askAgent('a', 'x', { fetchImpl: async () => { throw new TypeError('Failed to fetch'); } })).toEqual({ ok: false, reason: expect.stringMatching(/could not be reached/i) });
+    expect(await askAgent('a', 'x', { fetchImpl: async () => { throw new DOMException('timed out', 'TimeoutError'); } })).toEqual({ ok: false, reason: expect.stringMatching(/too long/i) });
+    expect(await askAgent('a', 'x', { fetchImpl: async () => ok({ text: '  ' }) })).toEqual({ ok: false, reason: expect.stringMatching(/not with a reply/) });
   });
 });
 
 describe('checking the agents are there', () => {
   it('lists which Radar agents Open WebUI has, and which are missing', async () => {
-    const r = await checkAgents(async () => json({ data: [{ id: 'gpt-4.1' }, { id: 'flightdeck-market-scout' }, { id: 'flightdeck-fit-size' }] }));
+    const r = await checkAgents({ fetchImpl: async () => ok({ ready: ['flightdeck-market-scout', 'flightdeck-fit-size', 'gpt-4.1'], missing: [] }) });
     expect(r).toEqual({ ok: true, ready: ['flightdeck-market-scout', 'flightdeck-fit-size'], missing: ['flightdeck-proposal', 'flightdeck-win-loss'] });
   });
 
-  it('reports not connected when the proxy is not there', async () => {
-    const r = await checkAgents(async () => new Response('nope', { status: 404 }));
+  it('reports not connected when the API is not there', async () => {
+    const r = await checkAgents({ fetchImpl: async () => new Response('nope', { status: 404 }) });
     expect(r).toEqual({ ok: false, reason: expect.stringMatching(/not connected/i) });
   });
 });

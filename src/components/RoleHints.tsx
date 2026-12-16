@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { PLAYABLE } from '../data/people';
 import { ROLES, rolesWith } from '../domain/roles';
 import type { Permission, Role } from '../domain/types';
-import { useActions, useExpert, usePersona } from '../store/hooks';
+import { useActions, useCanSwitchSeat, useExpert, usePersona } from '../store/hooks';
 import { useStore } from '../store/useStore';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
@@ -41,8 +41,10 @@ export function NeedRole({ permission, why, roles: rolesIn, className }: { permi
   const perms = useStore((s) => s.sim.perms);
   const persona = usePersona();
   const { setPersona } = useActions();
+  const canSwitch = useCanSwitchSeat();
   const roles = rolesIn ?? (permission ? rolesWith(perms, permission) : []);
-  const targets = PLAYABLE.filter((p) => roles.includes(p.role) && p.id !== persona.id);
+  // Only the super admin may switch seats; everyone else just sees who can.
+  const targets = canSwitch ? PLAYABLE.filter((p) => roles.includes(p.role) && p.id !== persona.id) : [];
   return (
     <div className={cn('flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-[13px] text-ink-2', className)}>
       <Lock size={14} className="text-muted" aria-hidden="true" />

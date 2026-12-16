@@ -1,0 +1,30 @@
+# Render Blueprint for the FlightDeck app (Dashboard → New → Blueprint → this repo).
+# The API is a separate repo and service: https://github.com/mdfakihTL/flight_deck_backend
+services:
+  - type: web
+    name: flightdeck
+    runtime: static
+    branch: main
+    # --include=dev: the build needs Vite and TypeScript, which are dev dependencies.
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    envVars:
+      # The API's Render address, eg https://flightdeck-api.onrender.com. Baked in at build time.
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache

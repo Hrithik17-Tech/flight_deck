@@ -35,8 +35,9 @@ const memoryNote = (r: MemoryReply): MemoryNote => {
 };
 
 /**
- * The Radar's link to its agents in Open WebUI. Flight Control's own steps use no AI, so they are never
- * sent. When Open WebUI is not connected, nothing is sent and runs keep their sample text. A job asked
+ * The Radar's link to its agents in Open WebUI, through FlightDeck's API (super admin only). Flight
+ * Control's own steps use no AI, so they are never sent. When the agents are not connected, nothing
+ * is sent and runs keep their sample text. A job asked
  * before the first check finishes waits for it; leaving the page cancels any question still out. If
  * project memory does not answer, the agent still gets its job, from the cards alone.
  */
@@ -68,11 +69,11 @@ export function useRadarAgents(): RadarAgents {
       if (controller.signal.aborted || !c.ok || !c.ready.includes(agent.id)) return;
       setNote({ status: 'asking', agent: name, memory: useMemory });
       try {
-        const looked = useMemory ? await askProjectMemory(agent.id, ideas, fetch, undefined, controller.signal) : undefined;
+        const looked = useMemory ? await askProjectMemory(agent.id, ideas, { signal: controller.signal }) : undefined;
         if (controller.signal.aborted) return;
         const job = looked?.ok ? withMemory(prompt, looked.answer.text) : prompt;
         const memory = looked ? { memory: memoryNote(looked) } : {};
-        const reply = await askAgent(agent.id, job, fetch, undefined, controller.signal);
+        const reply = await askAgent(agent.id, job, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setNote(reply.ok ? { status: 'replied', agent: name, text: reply.text, ...memory } : { status: 'failed', agent: name, reason: reply.reason, ...memory });
       } catch {

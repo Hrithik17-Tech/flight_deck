@@ -1,4 +1,4 @@
-/** Small helpers the page's calls to FlightDeck's relay share. */
+/** Small helpers the page's calls to FlightDeck's API share. */
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -12,7 +12,7 @@ export function either(signal: AbortSignal | undefined, ms: number): AbortSignal
   return signal ?? t;
 }
 
-/** The JSON body, or undefined when the answer is not JSON (no relay: a page or a plain 404). */
+/** The JSON body, or undefined when the answer is not JSON (no API: a page or a plain 404). */
 export async function readJson(res: Response): Promise<unknown> {
   if (!(res.headers.get('content-type') ?? '').includes('application/json')) return undefined;
   try {

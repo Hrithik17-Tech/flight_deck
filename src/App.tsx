@@ -22,39 +22,42 @@ import { RulesPage } from './features/rules/RulesPage';
 import { ScoreboardPage } from './features/scoreboard/ScoreboardPage';
 import { WelcomePage } from './features/welcome/WelcomePage';
 import { OPPORTUNITY_RADAR_PATH } from './domain/screens';
+import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
 
-/** Hash routing, so the single-file build works from a double-clicked file or any static folder. */
+/** Hash routing, so the single-file build works from any static host (Render static site) or folder. Sign-in first. */
 export function App() {
   return (
     <HashRouter>
-      <AppShell>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/welcome" element={<WelcomePage />} />
-          <Route path="/requests" element={<RequestsPage />} />
-          <Route path="/requests/new" element={<NewRequestPage />} />
-          <Route path="/requests/:id" element={<RequestDetailPage />} />
-          <Route path="/approvals" element={<ApprovalsPage />} />
-          <Route path="/crew" element={<CrewPage />} />
-          <Route path="/crew/agents/:id" element={<AgentDetailPage />} />
-          <Route path="/crew/subagents" element={<SubagentsPage />} />
-          <Route path="/team" element={<TeamPage />} />
-          <Route path="/hangar" element={<HangarPage />} />
-          <Route path="/hangar/import" element={<ImportCardPage />} />
-          <Route path="/rules" element={<RulesPage />} />
-          <Route path="/memory" element={<MemoryPage />} />
-          <Route path="/budgets" element={<BudgetsPage />} />
-          <Route path="/controls" element={<ControlsPage />} />
-          <Route path="/automations" element={<AutomationsPage />} />
-          <Route path="/audit" element={<AuditPage />} />
-          <Route path="/scoreboard" element={<ScoreboardPage />} />
-          <Route path="/roadmap" element={<RoadmapPage />} />
-          {/* Unlisted: no menu entry, open to anyone with the link. Hidden, not secured. */}
-          <Route path={OPPORTUNITY_RADAR_PATH} element={<RadarPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </AppShell>
+      <AuthGate>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/welcome" element={<WelcomePage />} />
+            <Route path="/requests" element={<RequestsPage />} />
+            <Route path="/requests/new" element={<NewRequestPage />} />
+            <Route path="/requests/:id" element={<RequestDetailPage />} />
+            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/crew" element={<CrewPage />} />
+            <Route path="/crew/agents/:id" element={<AgentDetailPage />} />
+            <Route path="/crew/subagents" element={<SubagentsPage />} />
+            <Route path="/team" element={<TeamPage />} />
+            <Route path="/hangar" element={<HangarPage />} />
+            <Route path="/hangar/import" element={<ImportCardPage />} />
+            <Route path="/rules" element={<RulesPage />} />
+            <Route path="/memory" element={<MemoryPage />} />
+            <Route path="/budgets" element={<BudgetsPage />} />
+            <Route path="/controls" element={<ControlsPage />} />
+            <Route path="/automations" element={<AutomationsPage />} />
+            <Route path="/audit" element={<AuditPage />} />
+            <Route path="/scoreboard" element={<ScoreboardPage />} />
+            <Route path="/roadmap" element={<RoadmapPage />} />
+            {/* Super admin only: ScreenGate closes it to every other account, and the API refuses its calls. */}
+            <Route path={OPPORTUNITY_RADAR_PATH} element={<RadarPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </AppShell>
+      </AuthGate>
     </HashRouter>
   );
 }

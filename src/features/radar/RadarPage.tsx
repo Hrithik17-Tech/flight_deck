@@ -32,8 +32,8 @@ const FLASH_MS = 2500;
 const JUMP_TRIES = 5;
 
 /**
- * Opportunity Radar: Stage 0 "Discover". Unlisted on purpose (no menu entry, no screen list):
- * open it at #/opportunity-radar. Hidden, not secured.
+ * Opportunity Radar: Stage 0 "Discover". Super admin only: in the menu for the super admin alone,
+ * closed to every other sign-in by ScreenGate, and its agent and memory calls refused by the API.
  */
 export function RadarPage() {
   const view = useRadar();

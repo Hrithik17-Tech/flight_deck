@@ -3,8 +3,9 @@ import type { Permission, Role } from './types';
 
 /**
  * Which seat opens which screen. Most screens follow the permission matrix, so when the pipeline
- * owner changes a role's permissions, that role's menu changes with it. In the real build the
- * server refuses the data as well: hiding a menu item is a convenience, not the security.
+ * owner changes a role's permissions, that role's menu changes with it. The demo floor runs in the
+ * browser on made-up data, so for it hiding a screen is a convenience, not the security; what the
+ * server holds (sign-in, the Radar's agents and memory) the server guards itself.
  */
 
 export type ScreenId =
@@ -47,12 +48,13 @@ export const SCREENS: readonly ScreenAccess[] = [
 ];
 
 /**
- * Unlisted pages: kept out of SCREENS and the menu, so no seat sees them listed, and open to anyone
- * who has the link (canOpenPath lets every path outside SCREENS through). Hidden, not secured: the
- * path still sits in the JS bundle. Change the radar's address here only.
+ * Super admin screens: open to the super admin account only, whatever seat it sits in, and to
+ * nobody else. They stay out of SCREENS because no seat or permission opens them. The server
+ * refuses their data to anyone else as well (flight_deck_backend checks the account on every call).
+ * Change the radar's address here only.
  */
 export const OPPORTUNITY_RADAR_PATH = '/opportunity-radar';
-export const UNLISTED_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH];
+export const SUPER_ADMIN_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH];
 
 /** Lower-case, no query or hash, single slashes, no trailing slash. The router ignores case, so the gate must too. */
 export function normalizePath(pathname: string): string {
@@ -81,8 +83,18 @@ export function canOpenScreen(perms: Record<Role, Permission[]>, role: Role, scr
   return screen.anyOf?.some((p) => can(perms, role, p)) ?? false;
 }
 
-/** Pages outside the screen list (the story, unknown links) stay open to everyone. */
-export function canOpenPath(perms: Record<Role, Permission[]>, role: Role, pathname: string): boolean {
+export function isSuperAdminPath(pathname: string): boolean {
+  const clean = normalizePath(pathname);
+  return SUPER_ADMIN_PATHS.some((p) => clean === p || clean.startsWith(`${p}/`));
+}
+
+/**
+ * The super admin opens every path. Super admin screens are closed to everyone else. Other pages
+ * outside the screen list (the story, unknown links) stay open to everyone.
+ */
+export function canOpenPath(perms: Record<Role, Permission[]>, role: Role, pathname: string, superAdmin = false): boolean {
+  if (superAdmin) return true;
+  if (isSuperAdminPath(pathname)) return false;
   const screen = screenForPath(pathname);
   return !screen || canOpenScreen(perms, role, screen);
 }

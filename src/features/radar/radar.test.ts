@@ -8,8 +8,8 @@ import { initialGrowthStates } from '../../domain/radarAutomations';
 import { boardTop } from '../../domain/opportunity';
 import { ROLES } from '../../domain/roles';
 import { DEFAULT_PERMISSIONS, ROLE_ORDER } from '../../domain/roles';
-import { canOpenPath, OPPORTUNITY_RADAR_PATH, screenForPath, SCREENS, UNLISTED_PATHS } from '../../domain/screens';
-import { ALL_NAV, NAV } from '../../layout/nav';
+import { canOpenPath, isSuperAdminPath, OPPORTUNITY_RADAR_PATH, screenForPath, SCREENS, SUPER_ADMIN_PATHS } from '../../domain/screens';
+import { ALL_NAV, NAV, SEAT_NAV } from '../../layout/nav';
 import { techForPath } from '../expert/screenTech';
 import { RATE_CARD } from '../scoreboard/scoreData';
 import { guideForPath } from '../simple/screenGuide';
@@ -18,27 +18,45 @@ import { RADAR_RATES } from './rates';
 const perms = DEFAULT_PERMISSIONS;
 const isRadar = (path: string) => path.toLowerCase() === OPPORTUNITY_RADAR_PATH || path.toLowerCase().startsWith(`${OPPORTUNITY_RADAR_PATH}/`);
 
-describe('Opportunity Radar is unlisted: hidden, not secured', () => {
-  it('lives at one path', () => {
+describe('Opportunity Radar is for the super admin only', () => {
+  it('lives at one path, which is a super admin path', () => {
     expect(OPPORTUNITY_RADAR_PATH).toBe('/opportunity-radar');
-    expect(UNLISTED_PATHS).toContain(OPPORTUNITY_RADAR_PATH);
+    expect(SUPER_ADMIN_PATHS).toContain(OPPORTUNITY_RADAR_PATH);
+    expect(isSuperAdminPath('/Opportunity-Radar/')).toBe(true);
+    expect(isSuperAdminPath('/opportunity-radar/anything')).toBe(true);
+    expect(isSuperAdminPath('/opportunity')).toBe(false);
   });
 
-  it('is not in the screen list, so no seat sees it listed', () => {
+  it('is not a seat screen, so no permission or seat opens it', () => {
     expect(screenForPath(OPPORTUNITY_RADAR_PATH)).toBeUndefined();
     expect(SCREENS.some((s) => isRadar(s.path))).toBe(false);
+    expect(SEAT_NAV.some((i) => isRadar(i.to))).toBe(false);
   });
 
-  it('is not in the menu for any seat', () => {
-    expect(ALL_NAV.some((i) => isRadar(i.to))).toBe(false);
+  it('is closed to every seat, even with every permission switched on', () => {
+    const everything = Object.fromEntries(ROLE_ORDER.map((r) => [r, Object.values(DEFAULT_PERMISSIONS).flat()])) as typeof perms;
     for (const role of ROLE_ORDER) {
-      const visible = NAV.flatMap((g) => g.items).filter((i) => canOpenPath(perms, role, i.to));
-      expect(visible.some((i) => isRadar(i.to)), role).toBe(false);
+      expect(canOpenPath(perms, role, OPPORTUNITY_RADAR_PATH), role).toBe(false);
+      expect(canOpenPath(everything, role, OPPORTUNITY_RADAR_PATH), role).toBe(false);
     }
   });
 
-  it('opens for anyone who has the link', () => {
-    for (const role of ROLE_ORDER) expect(canOpenPath(perms, role, OPPORTUNITY_RADAR_PATH), role).toBe(true);
+  it('opens for the super admin in any seat, who also opens every other screen', () => {
+    for (const role of ROLE_ORDER) {
+      expect(canOpenPath(perms, role, OPPORTUNITY_RADAR_PATH, true), role).toBe(true);
+      for (const item of ALL_NAV) expect(canOpenPath(perms, role, item.to, true), `${role} ${item.to}`).toBe(true);
+    }
+  });
+
+  it('is in the menu for the super admin only', () => {
+    expect(ALL_NAV.filter((i) => isRadar(i.to))).toHaveLength(1);
+    expect(NAV.find((g) => g.items.some((i) => isRadar(i.to)))?.label).toBe('Super admin');
+    for (const role of ROLE_ORDER) {
+      const visible = NAV.flatMap((g) => g.items).filter((i) => canOpenPath(perms, role, i.to));
+      expect(visible.some((i) => isRadar(i.to)), role).toBe(false);
+      const asSuper = NAV.flatMap((g) => g.items).filter((i) => canOpenPath(perms, role, i.to, true));
+      expect(asSuper.some((i) => isRadar(i.to)), role).toBe(true);
+    }
   });
 
   it('is never a mission, so nothing walks people to it', () => {

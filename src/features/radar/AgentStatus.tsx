@@ -12,10 +12,12 @@ function MemoryLine({ memory, expert }: { memory?: MemoryNote; expert: boolean }
       </span>
     );
   }
-  const detail = [memory.verdict && `verdict ${memory.verdict}`, memory.commit && `graph ${memory.commit}`, memory.current === false && 'graph behind'].filter(Boolean).join(' · ');
+  const detail = [memory.verdict && `verdict ${memory.verdict}`, memory.confidence, memory.commit && `graph ${memory.commit}`, memory.current === false && 'graph behind'].filter(Boolean).join(' · ');
+  // The guide: rely on answers marked checked; treat unconfirmed ones as a lead to verify.
+  const lead = memory.confidence === 'unconfirmed' ? ' Its answer is unconfirmed: a lead to check, not a fact.' : '';
   return (
     <span className="mt-0.5 block text-[12px] text-muted" data-testid="agent-memory">
-      Checked the team’s project memory first.{expert && detail ? ` (${detail})` : ''}
+      Checked the team’s project memory first.{lead}{expert && detail ? ` (${detail})` : ''}
     </span>
   );
 }
@@ -63,7 +65,7 @@ export function AgentsStatusLine({ connection, expert }: { connection: AgentConn
     text = expert ? `Agents not connected, so runs show sample text only. ${connection.reason}` : 'Agents not connected, so runs show sample text only.';
   } else if (connection.missing.length > 0) {
     tone = 'text-warn-ink';
-    text = `${connection.ready.length} of ${total} agents found in Open WebUI. Missing: ${connection.missing.map(nameOf).join(', ')}. Run npm run agents:sync.`;
+    text = `${connection.ready.length} of ${total} agents found in Open WebUI. Missing: ${connection.missing.map(nameOf).join(', ')}. Run npm run agents:sync on FlightDeck’s API.`;
   } else {
     tone = 'text-good-ink';
     text = expert

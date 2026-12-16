@@ -1,4 +1,5 @@
 import { useReducedMotion } from 'framer-motion';
+import { useSuperAdmin } from '../auth/useAuth';
 import { useCallback, useMemo } from 'react';
 import { PLAYABLE, personaById } from '../data/people';
 import { missionsFor } from '../domain/missions';
@@ -24,11 +25,17 @@ export function useCan(permission: Permission): boolean {
   return can(perms, persona.role, permission);
 }
 
-/** Can the current seat open this in-app path? Follows the permission matrix. */
+/** Can the current seat open this in-app path? Follows the permission matrix; the super admin opens everything. */
 export function useCanOpen(): (path: string) => boolean {
   const role = usePersona().role;
   const perms = useStore((s) => s.sim.perms);
-  return useCallback((path: string) => canOpenPath(perms, role, path), [perms, role]);
+  const superAdmin = useSuperAdmin();
+  return useCallback((path: string) => canOpenPath(perms, role, path, superAdmin), [perms, role, superAdmin]);
+}
+
+/** False when sign-in holds this person in their own seat. Only the super admin switches seats. */
+export function useCanSwitchSeat(): boolean {
+  return useStore((s) => s.seatLock === null);
 }
 
 /** The current seat's missions, without the ones on screens it can't open. */

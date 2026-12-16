@@ -4,43 +4,71 @@ interface Seen {
   authHeaders: (string | undefined)[];
   models: string[];
   prompts: string[];
-  memoryAsks: { agent: string; ideas: { title: string }[] }[];
+  memoryAsks: { agent: string; ideas: { title: string }[]; task?: string }[];
+}
+
+/** A stand-in sign-in token: e2e never talks to a real FlightDeck API. */
+const TOKEN = `fd_${'e'.repeat(43)}`;
+const ROLE_OF: Record<string, string> = {
+  asha: 'requester', rohan: 'product_owner', kabir: 'developer', farah: 'tech_lead', ishita: 'qa', vikram: 'manager',
+  rajiv: 'head_of_tech', neha: 'finance', sam: 'admin', imran: 'security', meera: 'cloud',
+};
+const SUPER = { id: 99, username: 'superadmin', displayName: 'Super admin', role: 'super_admin', personaId: null, superAdmin: true };
+const seatUser = (persona: string) => ({ id: 1, username: persona, displayName: persona, role: ROLE_OF[persona], personaId: persona, superAdmin: false });
+const ok = (data: unknown) => ({ json: { success: true, data } });
+const later = () => new Date(Date.now() + 3_600_000).toISOString();
+
+/** 'seat': the persona's own account, held in its seat. 'super': the super admin, sitting in the persona's seat via ?as=. */
+type Session = 'seat' | 'super' | 'none';
+
+async function signIn(page: Page, user: typeof SUPER | ReturnType<typeof seatUser>): Promise<void> {
+  await page.addInitScript(([key, token]) => {
+    window.localStorage.setItem(key, JSON.stringify({ token, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }));
+  }, ['flightdeck:auth', TOKEN]);
+  await page.route('**/api/auth/me', (r) => r.fulfill(ok({ user, expiresAt: later() })));
 }
 
 /**
- * Stand-in Open WebUI agents behind FlightDeck's /owui relay (each replies with its own id) and a stand-in
- * project memory behind /memory/ask. Records what the browser sent.
+ * Stand-in Radar API: Open WebUI agents (each replies with its own id) and project memory, behind
+ * FlightDeck's API. Records what the browser sent.
  */
 async function mockAgents(page: Page): Promise<Seen> {
   const seen: Seen = { authHeaders: [], models: [], prompts: [], memoryAsks: [] };
-  await page.route('**/memory/ask', (r) => {
+  await page.route('**/api/radar/memory/ask', (r) => {
     seen.authHeaders.push(r.request().headers()['authorization']);
     seen.memoryAsks.push(r.request().postDataJSON() as Seen['memoryAsks'][number]);
-    return r.fulfill({ json: { text: 'Mock memory: the jobs area and jobs table exist.', verdict: 'partial', commit: 'wt-mock', current: true } });
+    return r.fulfill(ok({ text: 'Mock memory: the jobs area and jobs table exist.', verdict: 'partial', confidence: 'unconfirmed', commit: 'wt-mock', current: true }));
   });
-  await page.route('**/owui/api/models', (r) =>
-    r.fulfill({ json: { data: ['gpt-4.1', 'flightdeck-market-scout', 'flightdeck-fit-size', 'flightdeck-proposal', 'flightdeck-win-loss'].map((id) => ({ id })) } }),
+  await page.route('**/api/radar/agents', (r) =>
+    r.fulfill(ok({ ready: ['flightdeck-market-scout', 'flightdeck-fit-size', 'flightdeck-proposal', 'flightdeck-win-loss'], missing: [] })),
   );
-  await page.route('**/owui/api/chat/completions', (r) => {
-    const body = r.request().postDataJSON() as { model: string; messages: { content: string }[] };
+  await page.route('**/api/radar/agents/ask', (r) => {
+    const body = r.request().postDataJSON() as { agent: string; prompt: string };
     seen.authHeaders.push(r.request().headers()['authorization']);
-    seen.models.push(body.model);
-    seen.prompts.push(body.messages[0].content);
-    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: `Mock reply from ${body.model}.` } }] } });
+    seen.models.push(body.agent);
+    seen.prompts.push(body.prompt);
+    return r.fulfill(ok({ text: `Mock reply from ${body.agent}.` }));
   });
   return seen;
 }
 
-/** Open FlightDeck fresh, as a persona, at a route. Open WebUI is cut off unless a test mocks it first. */
-async function open(page: Page, route: string, persona = 'rohan', extra = '', agents: 'off' | 'mocked' = 'off'): Promise<string[]> {
+/**
+ * Open FlightDeck fresh, signed in, at a route. The Radar is the super admin's, so it opens as the
+ * super admin sitting in the persona's seat; every other screen opens as the persona's own account.
+ * The Radar's API is cut off unless a test mocks it first.
+ */
+async function open(page: Page, route: string, persona = 'rohan', extra = '', agents: 'off' | 'mocked' = 'off', session?: Session): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('net::ERR_FAILED')) errors.push(m.text());
   });
-  if (agents === 'off') await page.route('**/owui/**', (r) => r.abort());
-  await page.goto(`/?reset=1&motion=reduced&as=${persona}${extra}#${route}`);
-  await expect(page.locator('main h1').first()).toBeVisible();
+  const who = session ?? (route.startsWith('/opportunity-radar') ? 'super' : 'seat');
+  if (who !== 'none') await signIn(page, who === 'super' ? SUPER : seatUser(persona));
+  if (agents === 'off') await page.route('**/api/radar/**', (r) => r.abort());
+  // The session is in the query too, so a new session always loads the page afresh (a hash-only change would not).
+  await page.goto(`/?reset=1&motion=reduced&session=${who}&as=${persona}${extra}#${route}`);
+  await expect(page.locator(who === 'none' ? 'h1' : 'main h1').first()).toBeVisible();
   return errors;
 }
 
@@ -75,13 +103,17 @@ test('every screen renders with a heading and no errors', async ({ page }) => {
   }
 });
 
-test('the Opportunity Radar opens from its link for any seat and is not in the menu', async ({ page }) => {
-  for (const persona of ['asha', 'rajiv']) {
-    const errors = await open(page, '/opportunity-radar', persona);
-    await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
-    expect(errors, persona).toEqual([]);
+test('only the super admin can open the Opportunity Radar, and only the super admin sees it in the menu', async ({ page }) => {
+  for (const persona of ['asha', 'rajiv', 'sam']) {
+    const errors = await open(page, '/opportunity-radar', persona, '', 'off', 'seat');
+    await expect(page.locator('main h1').first()).toHaveText('Only the super admin can open this');
     await expect(page.locator('nav[aria-label="Main"] a[href*="opportunity-radar"]')).toHaveCount(0);
+    expect(errors, persona).toEqual([]);
   }
+  const errors = await open(page, '/opportunity-radar', 'asha');
+  await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
+  await expect(page.locator('nav[aria-label="Main"] a[href*="opportunity-radar"]')).toHaveCount(1);
+  expect(errors).toEqual([]);
   await page.reload();
   await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
 });
@@ -175,7 +207,8 @@ test('Radar AI steps go to their agent in Open WebUI; Flight Control’s steps u
   await expect(filePick.getByTestId('agent-reply')).toHaveCount(0);
 
   expect(seen.models).toEqual(['flightdeck-market-scout']);
-  expect(seen.authHeaders).toEqual([undefined]);
+  // The browser sends only the super admin's own sign-in token; Open WebUI's key stays on the server.
+  expect(seen.authHeaders).toEqual([`Bearer ${TOKEN}`]);
 });
 
 test('Fit & Size checks the team’s project memory first; Market Scout does not', async ({ page }) => {
@@ -191,13 +224,14 @@ test('Fit & Size checks the team’s project memory first; Market Scout does not
   const score = page.getByTestId('growth-automation').filter({ hasText: 'When a new signal card is posted' });
   await score.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(score.getByTestId('agent-reply')).toContainText('Fit & Size says: Mock reply from flightdeck-fit-size.');
-  await expect(score.getByTestId('agent-memory')).toContainText('Checked the team’s project memory first. (verdict partial · graph wt-mock)');
+  await expect(score.getByTestId('agent-memory')).toContainText('Checked the team’s project memory first. Its answer is unconfirmed: a lead to check, not a fact. (verdict partial · unconfirmed · graph wt-mock)');
 
   expect(seen.memoryAsks.map((m) => m.agent)).toEqual(['flightdeck-fit-size']);
   expect(seen.memoryAsks[0].ideas.length).toBeGreaterThan(0);
+  expect(seen.memoryAsks[0].task).toMatch(/^RADAR-[a-z0-9-]+$/);
   expect(seen.prompts[0]).not.toContain('<memory>');
   expect(seen.prompts[1]).toContain('<memory>\nMock memory: the jobs area and jobs table exist.\n</memory>');
-  expect(seen.authHeaders.every((h) => h === undefined)).toBe(true);
+  expect(seen.authHeaders.every((h) => h === `Bearer ${TOKEN}`)).toBe(true);
 });
 
 test('without Open WebUI the Radar says its agents are not connected, and runs keep their sample text', async ({ page }) => {
@@ -269,14 +303,59 @@ test('a requester only sees the screens for their seat', async ({ page }) => {
   await expect(nav.getByRole('link', { name: /^Budgets/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /^Hangar/ })).toHaveCount(0);
   await expect(nav.getByTestId('seat-screens')).toContainText('4 of 14 screens');
+  await expect(nav.getByRole('link', { name: /Opportunity Radar/ })).toHaveCount(0);
 });
 
-test('opening another seat’s screen offers a one-click seat switch', async ({ page }) => {
+test('another seat’s screen says who can open it, with no seat switch; the super admin opens it', async ({ page }) => {
   await open(page, '/budgets', 'asha');
   await expect(page.locator('main h1').first()).toHaveText('Budgets isn’t on your seat');
-  await page.getByRole('button', { name: /Neha Joshi/ }).click();
+  await expect(page.getByText('Who can open it')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Neha Joshi/ })).toHaveCount(0);
+
+  await open(page, '/budgets', 'asha', '', 'off', 'super');
   await expect(page.locator('main h1').first()).not.toHaveText(/isn’t on your seat/);
+  await expect(page.getByTestId('super-admin-note')).toBeVisible();
+});
+
+test('signed out, FlightDeck asks you to sign in; a seat fills its username; a wrong password says so', async ({ page }) => {
+  await page.route('**/api/auth/login', (r) => {
+    const { username, password } = r.request().postDataJSON() as { username: string; password: string };
+    if (username === 'kabir' && password === 'Right-Pass-Word-1') return r.fulfill(ok({ token: TOKEN, expiresAt: later(), user: seatUser('kabir') }));
+    return r.fulfill({ status: 401, json: { success: false, error: { code: 'wrong_credentials', message: 'Wrong username or password.' } } });
+  });
+  await page.route('**/api/auth/logout', (r) => r.fulfill(ok(null)));
+  const errors = await open(page, '/', 'rohan', '', 'off', 'none');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Kabir Rao/ }).click();
+  await expect(page.getByLabel('Username')).toHaveValue('kabir');
+  await page.getByLabel('Password', { exact: true }).fill('wrong-wrong-wrong');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Wrong username or password.');
+
+  await page.getByLabel('Password', { exact: true }).fill('Right-Pass-Word-1');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: /Welcome back, Kabir/ })).toBeVisible();
+
+  // A seat account stays in its own seat.
+  await page.getByTestId('seat-button').click();
+  await expect(page.getByText('Your seat: Developer')).toBeVisible();
+  await expect(page.getByRole('option')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  // The browser logs the wrong password's 401 itself; nothing else may fail.
+  expect(errors.filter((e) => !e.includes('status of 401'))).toEqual([]);
+});
+
+test('the super admin can sit in any seat from the top bar', async ({ page }) => {
+  await open(page, '/', 'rohan', '', 'off', 'super');
+  await page.getByTestId('seat-button').click();
+  await expect(page.getByText('Which seat?')).toBeVisible();
+  await page.getByRole('option', { name: /Neha Joshi/ }).click();
   await expect(page.locator('nav[aria-label="Main"]').getByRole('link', { name: /^Budgets/ })).toBeVisible();
+  await expect(page.getByTestId('seat-button')).toContainText('Neha Joshi');
 });
 
 test('Expert view adds “Under the hood” to every screen; Simple view hides it', async ({ page }) => {

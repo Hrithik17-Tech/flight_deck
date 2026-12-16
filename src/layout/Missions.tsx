@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MISSIONS, pilotRank, xpOf } from '../domain/missions';
 import { ROLES } from '../domain/roles';
-import { useMyMissions, usePersona } from '../store/hooks';
+import { useCanSwitchSeat, useMyMissions, usePersona } from '../store/hooks';
 import { useStore } from '../store/useStore';
 import { Badge } from '../ui/Badge';
 import { Drawer } from '../ui/Modal';
@@ -16,6 +16,7 @@ export function MissionsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const persona = usePersona();
   const done = useStore((s) => s.missionsDone);
   const setPersona = useStore((s) => s.actions.setPersona);
+  const canSwitch = useCanSwitchSeat();
   const navigate = useNavigate();
   const mine = useMyMissions();
   const xp = xpOf(done);
@@ -81,6 +82,7 @@ export function MissionsDrawer({ open, onClose }: { open: boolean; onClose: () =
             <li key={m.id} className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[13px]">
               {done.includes(m.id) ? <CheckCircle2 size={15} className="text-good" /> : <Circle size={15} className="text-faint" />}
               <span className="flex-1 text-ink-2">{m.title}</span>
+              {canSwitch ? (
               <button
                 type="button"
                 className="rounded-md px-2 py-0.5 text-[12px] font-semibold text-accent hover:bg-accent-soft"
@@ -93,6 +95,9 @@ export function MissionsDrawer({ open, onClose }: { open: boolean; onClose: () =
               >
                 Try as {ROLES[role].short}
               </button>
+              ) : (
+                <span className="text-[12px] text-faint">{ROLES[role].short}</span>
+              )}
             </li>
           );
         })}

@@ -9,7 +9,9 @@ import { useActions, useCanOpen, useExpert, usePersona } from '../store/hooks';
 import { IconButton } from '../ui/Button';
 import { useStore } from '../store/useStore';
 import { cn } from '../ui/cn';
-import { ALL_NAV, NAV, type NavGroup, type NavItem } from './nav';
+import { useSuperAdmin } from '../auth/useAuth';
+import { isSuperAdminPath, SUPER_ADMIN_PATHS } from '../domain/screens';
+import { NAV, SEAT_NAV, type NavGroup, type NavItem } from './nav';
 
 function InboxBadge() {
   const persona = usePersona();
@@ -43,7 +45,8 @@ export function Brand({ compact }: { compact?: boolean }) {
 function useMyNav(): { groups: NavGroup[]; shown: number } {
   const canOpen = useCanOpen();
   const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(i.to)) })).filter((g) => g.items.length > 0);
-  return { groups, shown: groups.reduce((n, g) => n + g.items.length, 0) };
+  // Count only seat screens, so "sees 4 of 14" never counts the super admin's own.
+  return { groups, shown: groups.reduce((n, g) => n + g.items.filter((i) => !isSuperAdminPath(i.to)).length, 0) };
 }
 
 /** Simple view: the everyday screens plus the one or two each role lives in. Everything else sits under "More". */
@@ -61,6 +64,9 @@ const ROLE_SCREENS: Record<Role, string[]> = {
   security: ['/audit'],
   cloud: ['/controls'],
 };
+
+/** The super admin's own screens always sit in the short menu. */
+const SUPER_ADMIN_SCREENS = SUPER_ADMIN_PATHS;
 
 function NavItemLink({ item, compact }: { item: NavItem; compact?: boolean }) {
   const I = item.icon;
@@ -97,7 +103,8 @@ function SimpleNav({ groups }: { groups: NavGroup[] }) {
   const role = usePersona().role;
   const { pathname } = useLocation();
   const mine = groups.flatMap((g) => g.items);
-  const keys = [...EVERYDAY, ...ROLE_SCREENS[role]];
+  const superAdmin = useSuperAdmin();
+  const keys = [...EVERYDAY, ...ROLE_SCREENS[role], ...(superAdmin ? SUPER_ADMIN_SCREENS : [])];
   const main = keys.map((k) => mine.find((i) => i.to === k)).filter((i): i is NavItem => Boolean(i));
   const more = mine.filter((i) => !keys.includes(i.to));
   const inMore = more.some((i) => (i.to === '/' ? pathname === '/' : pathname.startsWith(i.to)));
@@ -135,7 +142,8 @@ export function Sidebar({ docked }: { docked?: boolean }) {
   const expert = useExpert();
   const { groups, shown } = useMyNav();
   const { setSidebar } = useActions();
-  const hidden = ALL_NAV.length - shown;
+  const superAdmin = useSuperAdmin();
+  const hidden = SEAT_NAV.length - shown;
   return (
     <nav aria-label="Main" className="flex h-full flex-col gap-5 overflow-y-auto px-3 py-4">
       <div className="flex items-center gap-1">
@@ -164,11 +172,17 @@ export function Sidebar({ docked }: { docked?: boolean }) {
         <p className="mt-auto flex items-start gap-2 px-3 text-[11.5px] leading-snug text-faint" data-testid="seat-screens">
           <Lock size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            A {ROLES[persona.role].label.toLowerCase()} sees {shown} of {ALL_NAV.length} screens. Switch seat at the top to see the others.
+            A {ROLES[persona.role].label.toLowerCase()} sees {shown} of {SEAT_NAV.length} screens. Your sign-in sets your seat.
           </span>
         </p>
       )}
-      <NavLink to="/welcome" className={cn(hidden > 0 ? '' : 'mt-auto', 'flex items-center gap-2 rounded-xl border border-dashed border-line-2 px-3 py-2.5 text-[13px] font-semibold text-ink-2 hover:border-accent hover:text-ink')}>
+      {superAdmin && (
+        <p className={cn(hidden > 0 ? '' : 'mt-auto', 'flex items-start gap-2 px-3 text-[11.5px] leading-snug text-faint')} data-testid="super-admin-note">
+          <Lock size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>Super admin: every screen is open. The seat you sit in decides what each screen shows inside.</span>
+        </p>
+      )}
+      <NavLink to="/welcome" className={cn(hidden > 0 || superAdmin ? '' : 'mt-auto', 'flex items-center gap-2 rounded-xl border border-dashed border-line-2 px-3 py-2.5 text-[13px] font-semibold text-ink-2 hover:border-accent hover:text-ink')}>
         <Sparkles size={15} className="text-accent" />
         The story in 60 seconds
       </NavLink>
