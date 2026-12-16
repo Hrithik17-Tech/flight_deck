@@ -62,14 +62,14 @@ export const MISSIONS: Mission[] = [
   { id: 'm-dev-self', role: 'developer', title: 'Try to approve your own code', plain: 'Open the pull request you built and try to approve it. See what happens.', route: '/approvals', xp: 20, badge: 'Wall Tester', when: { type: EV.gateBlockedSelf } },
 
   { id: 'm-tl-review', role: 'tech_lead', title: 'Review someone else’s code (H4)', plain: 'Approve a pull request you didn’t write, with the scan summary in plain words.', route: '/approvals', xp: 25, badge: 'Second Pair of Eyes', when: { type: EV.gateDecided, data: { gate: 'H4' } } },
-  { id: 'm-tl-automation', role: 'tech_lead', title: 'Write an automation', plain: 'When a scan finds a HIGH issue, have an agent draft the fix branch. Save it, then dry-run it.', route: '/automations', xp: 30, badge: 'Autopilot', when: { type: EV.automationCreated } },
+  { id: 'm-tl-automation', role: 'tech_lead', title: 'Write an automation', plain: 'When a scan finds a HIGH issue, have an agent draft the fix branch. Save it, then test it.', route: '/automations', xp: 30, badge: 'Autopilot', when: { type: EV.automationCreated } },
   { id: 'm-tl-lesson', role: 'tech_lead', title: 'Teach every agent a lesson', plain: 'A lesson becomes a rule for all agents only after a tech lead approves it.', route: '/memory', xp: 25, badge: 'Mentor', when: { type: EV.lessonApproved } },
 
   { id: 'm-qa-hidden', role: 'qa', title: 'Open the hidden tests', plain: 'See the acceptance tests the builders and the Coding agent never see.', route: '/requests', xp: 20, badge: 'Keeper of Tests', when: { type: EV.artifactViewed, data: { kind: 'hidden_tests' } } },
   { id: 'm-qa-test', role: 'qa', title: 'Run tests on demand', plain: 'Type /agent test on a request in dev and get evidence back.', route: '/requests', xp: 20, badge: 'Test Pilot', when: { type: EV.testRun } },
 
   { id: 'm-mgr-release', role: 'manager', title: 'Say yes to a release (H6 · L3)', plain: 'A production release needs the developer and you. The rollback image is ready.', route: '/approvals', xp: 30, badge: 'Release Captain', when: { type: EV.gateDecided, data: { gate: 'H6' } } },
-  { id: 'm-mgr-auto-on', role: 'manager', title: 'Switch on a dry-run automation', plain: 'Run an automation once as a dry run, read what it would do, then switch it on.', route: '/automations', xp: 20, badge: 'Trusted Autopilot', when: { type: EV.automationStatus, data: { status: 'on' } } },
+  { id: 'm-mgr-auto-on', role: 'manager', title: 'Switch on a tested automation', plain: 'Test an automation once, read what it would do, then switch it on.', route: '/automations', xp: 20, badge: 'Trusted Autopilot', when: { type: EV.automationStatus, data: { status: 'on' } } },
   { id: 'm-mgr-switch', role: 'manager', title: 'Switch on auto-rollback', plain: 'Turn an L3 rollback into L1 “do and tell” for one project, with an Undo.', route: '/controls', xp: 20, badge: 'Safety Net', when: { type: EV.switchToggled, data: { env: 'master' } } },
 
   { id: 'm-hot-l4', role: 'head_of_tech', title: 'Turn an owner key (L4)', plain: 'L4 actions need two keys. Turn yours on an infrastructure change.', route: '/approvals', xp: 30, badge: 'Key Holder', when: { type: EV.commandKey, data: { level: 4 } } },

@@ -132,6 +132,15 @@ export function hasDryRun(a: Pick<Automation, 'runs' | 'dryRunAt'>): boolean {
   return a.dryRunAt !== undefined || a.runs.some((r) => r.dry);
 }
 
+/** What a person sees on every automations screen. People call a dry run a "test". */
+export type AutomationStage = 'fresh' | 'tested' | 'on' | 'paused';
+export const STAGE_LABEL: Readonly<Record<AutomationStage, string>> = { fresh: 'Not on yet', tested: 'Tested', on: 'On', paused: 'Paused' };
+
+export function automationStage(a: Pick<Automation, 'status' | 'runs' | 'dryRunAt'>): AutomationStage {
+  if (a.status === 'trial') return hasDryRun(a) ? 'tested' : 'fresh';
+  return a.status;
+}
+
 /** Runs that really happened (not dry, not skipped) since IST midnight. */
 export function runsToday(a: Pick<Automation, 'runs'>, now: number): number {
   const start = istDayStart(now);

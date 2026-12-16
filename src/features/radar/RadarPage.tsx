@@ -100,7 +100,7 @@ export function RadarPage() {
         <GrowthFlow states={growth.states} />
       </Section>
 
-      <Section id="radar-automations" title="Radar automations" subtitle="The Radar’s own automations, separate from Tech’s. Each starts as a dry run; switch it on after one.">
+      <Section id="radar-automations" title="Radar automations" subtitle="The Radar’s own automations, separate from Tech’s. Test one, then switch it on.">
         <GrowthAutomations view={growth} />
       </Section>
 

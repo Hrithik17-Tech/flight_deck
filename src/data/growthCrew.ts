@@ -32,7 +32,7 @@ export const GROWTH_CREW: readonly GrowthMember[] = [
   { id: 'fc', name: 'Flight Control', kind: 'rules', job: 'Moves each card to the next step, puts closing windows in the fast lane and files board picks as requests.', may: 'Plain rules, no AI' },
 ];
 
-/** The Radar's own automations, separate from Tech's: each starts as a dry run (domain/radarAutomations.ts). */
+/** The Radar's own automations, separate from Tech's: each is tested (a dry run) before it goes on (domain/radarAutomations.ts). */
 export const GROWTH_AUTOMATIONS: readonly GrowthAutomation[] = [
   { id: 'daily-rules', when: 'Every day, 7 AM', who: 'scouts', does: 'Reads policy and tender sources and posts new signal cards with their links.', tells: ['admin'], mode: 'do', job: 'scan', watches: ['M2', 'M4'], maxPerDay: 1 },
   { id: 'weekly-market', when: 'Every Monday, 8 AM', who: 'scouts', does: 'Competitor, employer and group watch.', tells: ['admin'], mode: 'do', job: 'scan', watches: ['M3', 'M5', 'M8'], maxPerDay: 1 },

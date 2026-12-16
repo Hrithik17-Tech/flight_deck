@@ -87,7 +87,7 @@ test('the Opportunity Radar shows the market: a radar of dots, real outside sign
   await page.getByRole('tab', { name: /Threats/ }).click();
   await expect(page.locator('#idea-ai-counsellors')).toContainText('a year protected');
 
-  // The growth crew: agents and the people who decide, and automations that start as dry runs.
+  // The growth crew: agents and the people who decide, and automations that are tested before they go on.
   expect(await page.getByTestId('growth-node').count()).toBe(7);
   expect(await page.getByTestId('growth-automation').count()).toBeGreaterThan(5);
   expect(errors).toEqual([]);
@@ -101,19 +101,19 @@ test('in Simple view the Opportunity Radar stays calm: three outside signals fir
   await expect(page.getByTestId('growth-automation')).toHaveCount(8);
 });
 
-test('Radar automations: a dry run first, then switch on and run; other seats only look', async ({ page }) => {
+test('Radar automations in Expert: a test first, then switch on and run; other seats only look', async ({ page }) => {
   await open(page, '/opportunity-radar', 'rajiv', '&depth=expert');
   const row = page.getByTestId('growth-automation').filter({ hasText: 'When the board picks an idea' });
   await expect(row).toHaveAttribute('data-status', 'trial');
   await expect(row.getByRole('button', { name: 'Switch on' })).toBeDisabled();
 
-  await row.getByRole('button', { name: 'Dry run', exact: true }).click();
-  await expect(row).toContainText('Dry run: would file 1 board pick as a FlightDeck request: Work Discovery heat map');
+  await row.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(row).toContainText('Test: it would file 1 board pick as a FlightDeck request: Work Discovery heat map');
   await row.getByRole('button', { name: 'Switch on' }).click();
   await expect(row).toHaveAttribute('data-status', 'on');
   await row.getByRole('button', { name: 'Run now' }).click();
   await expect(row).toContainText('Done: file 1 board pick');
-  await expect(page.getByTestId('radar-automations-summary')).toContainText('1 on');
+  await expect(page.getByTestId('radar-automations-summary')).toContainText('1 of 8');
 
   await row.getByRole('button', { name: 'Pause' }).click();
   await expect(row).toHaveAttribute('data-status', 'paused');
@@ -122,10 +122,35 @@ test('Radar automations: a dry run first, then switch on and run; other seats on
   await row.getByRole('button', { name: 'Run now' }).click();
   await expect(row.getByRole('listitem').first()).toContainText('Nothing to do: the board has not picked anything new');
 
+  await open(page, '/opportunity-radar', 'asha', '&depth=expert');
+  await expect(page.getByTestId('radar-automations-note')).toContainText('Only the board and the pipeline owner');
+  await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Test', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Test all' })).toBeDisabled();
+});
+
+test('Radar automations in Simple: one button per row walks test, switch on, pause', async ({ page }) => {
+  await open(page, '/opportunity-radar', 'rohan');
+  const row = page.getByTestId('growth-automation').filter({ hasText: 'When the board picks an idea' });
+  await expect(row.getByRole('button')).toHaveCount(1);
+  await expect(row).toContainText('Not on yet');
+  await expect(row).toContainText('Acts on its own');
+
+  await row.getByRole('button', { name: 'Test it' }).click();
+  await expect(row).toContainText('Test: it would file 1 board pick');
+  await expect(row).toContainText('Tested');
+  await row.getByRole('button', { name: 'Switch on' }).click();
+  await expect(row).toHaveAttribute('data-status', 'on');
+  await expect(page.getByTestId('radar-automations-summary')).toContainText('1 of 8');
+  await row.getByRole('button', { name: 'Pause' }).click();
+  await expect(row).toHaveAttribute('data-status', 'paused');
+  await expect(row.getByRole('button', { name: 'Switch on again' })).toBeVisible();
+
+  await expect(page.getByRole('button', { name: 'Test all' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+
   await open(page, '/opportunity-radar', 'asha');
   await expect(page.getByTestId('radar-automations-note')).toContainText('Only the board and the pipeline owner');
-  await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Dry run', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Dry-run all' })).toBeDisabled();
+  await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Test it' })).toBeDisabled();
 });
 
 test('in-app navigation never leaves a blank page', async ({ page }) => {
@@ -250,16 +275,17 @@ test('skipping the night shows the morning report', async ({ page }) => {
   await expect(page.getByText('Good morning. The work didn’t sleep.')).toBeVisible({ timeout: 30_000 });
 });
 
-test('a tech lead writes an automation, dry-runs it, then switches it on', async ({ page }) => {
+test('a tech lead writes an automation, tests it, then switches it on', async ({ page }) => {
   await open(page, '/automations', 'farah');
   await page.getByRole('button', { name: 'New automation' }).click();
   const builder = page.getByTestId('automation-builder');
   await expect(builder.getByText('You can save this')).toBeVisible();
-  await builder.getByRole('button', { name: 'Save as a dry run' }).click();
+  await builder.getByRole('button', { name: 'Save automation' }).click();
   const row = page.locator('[data-testid^="automation-auto-"]').filter({ hasText: 'Draft a fix branch when a scan finds a HIGH' }).first();
-  await expect(row.getByText('Dry run', { exact: true }).first()).toBeVisible();
+  await expect(row.getByText('Not on yet', { exact: true }).first()).toBeVisible();
   await expect(row.getByRole('button', { name: 'Switch on' })).toBeDisabled();
-  await row.getByRole('button', { name: 'Dry run' }).click();
+  await row.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(row.getByText('Tested', { exact: true }).first()).toBeVisible();
   await row.getByRole('button', { name: 'Switch on' }).click();
   await expect(row.getByText('On', { exact: true })).toBeVisible();
 });
@@ -272,7 +298,7 @@ test('a tech lead cannot say yes in advance to a production rollback', async ({ 
   await builder.getByRole('radiogroup', { name: 'Environment' }).getByRole('radio', { name: 'Production' }).click();
   await builder.getByRole('button', { name: /Do it, then tell/ }).click();
   await expect(builder.getByText(/manager or the Head of Technology/).first()).toBeVisible();
-  await expect(builder.getByRole('button', { name: 'Save as a dry run' })).toBeDisabled();
+  await expect(builder.getByRole('button', { name: 'Save automation' })).toBeDisabled();
 });
 
 test('automations are not on a requester’s seat', async ({ page }) => {

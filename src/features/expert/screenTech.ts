@@ -111,7 +111,7 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
     runsOn: 'Rules live in Flight Control’s versioned configuration. Events arrive through EventBridge: CodePipeline stages, CloudWatch alarms, scan reports, FlightDeck’s own events, and EventBridge Scheduler for clock triggers.',
     data: 'Automation = trigger + scope (project, environment) + one catalogue command + mode + who is told + daily cap + owner, snapshotted when saved; every run is kept.',
     messages: 'A matching event becomes a HANDOFF to the agent that owns the command; it READBACKs, acts or raises a COMMAND for approval, then DONE. Messenger posts to Google Chat with the Undo.',
-    rules: 'Level from the catalogue; L1 needs the environment’s switch permission; L4 never; dry run before on; daily cap; an automation never fires on the event its own action caused.',
+    rules: 'Level from the catalogue; L1 needs the environment’s switch permission; L4 never; a test (dry run) before on; daily cap; an automation never fires on the event its own action caused.',
   },
   {
     path: '/audit',
@@ -136,10 +136,10 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
   },
   {
     path: OPPORTUNITY_RADAR_PATH,
-    runsOn: 'Three scouts: Work Discovery reads TDRF, JIRA and Mochi; product scouts run read-only SQL (Digivarsity Q1–Q9) on a replica; the Market Scout reads public sources (M1–M9) on a schedule, as dry-run automations.',
+    runsOn: 'Three scouts: Work Discovery reads TDRF, JIRA and Mochi; product scouts run read-only SQL (Digivarsity Q1–Q9) on a replica; the Market Scout reads public sources (M1–M9) on a schedule, as Radar automations that are tested (dry run) before they go on.',
     data: 'Inside: totals only, groups under 5 hidden. Outside: signal cards with source link and date (real public news in this demo); scores are samples.',
     messages: 'Each board pick becomes a normal FlightDeck request with every gate; the 30-day result goes to the Auditor.',
-    rules: 'Rank = (value × confidence × risk factor − first-year cost) ÷ weeks to proof; threats count enrolments at risk; money with no Finance line is not counted. Radar layout is pure (domain/radarScope.ts). Radar automations (domain/radarAutomations.ts) are separate from Tech’s: dry run first, switch on after one, “ask” keeps the approval, daily cap, board seats and pipeline owner manage. Unlisted page: hidden, not secured.',
+    rules: 'Rank = (value × confidence × risk factor − first-year cost) ÷ weeks to proof; threats count enrolments at risk; money with no Finance line is not counted. Radar layout is pure (domain/radarScope.ts). Radar automations (domain/radarAutomations.ts) are separate from Tech’s: a test (dry run) first, switch on after one, Simple view offers one next step per row, “ask” keeps the approval, daily cap, board seats and pipeline owner manage. Unlisted page: hidden, not secured.',
   },
 ];
 

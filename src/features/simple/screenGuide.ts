@@ -96,8 +96,8 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
   {
     path: '/automations',
     what: 'Let agents do routine jobs on their own, like rolling back a broken test build.',
-    steps: ['See which automations are on, and what each one did.', 'Make a new one: pick when, what, and who hears about it.', 'Try it as a dry run first. It changes nothing until you switch it on.'],
-    words: [['Automation', 'a rule a person writes once: “when this happens, do that”.'], ['Dry run', 'a rehearsal: it says what it would do, and does nothing.']],
+    steps: ['See which automations are on, and what each one did.', 'Make a new one: pick when, what, and who hears about it.', 'Test it first. It changes nothing until you switch it on.'],
+    words: [['Automation', 'a rule a person writes once: “when this happens, do that”.'], ['Test', 'a rehearsal: it says what it would do, and does nothing.']],
   },
   {
     path: '/audit',

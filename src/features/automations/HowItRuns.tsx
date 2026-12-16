@@ -67,7 +67,7 @@ export function HowItRuns({ run, className, vertical }: { run: RunShape; classNa
         {run.mode === 'do_tell' && run.undo ? <>, with an <b className="text-ink">Undo</b> ({lowerFirst(run.undo)}).</> : '.'}
       </Step>
       <Step vertical={vertical} n={5} title="Record" icon={<BookLock size={14} aria-hidden="true" />} last>
-        Every run, real or dry, goes into the <b className="text-ink">black box</b>.
+        Every run, real or test, goes into the <b className="text-ink">black box</b>.
       </Step>
     </ol>
   );

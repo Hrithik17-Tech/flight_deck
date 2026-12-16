@@ -1,3 +1,4 @@
+import { STAGE_LABEL, type AutomationStage } from './automations';
 import { windowStatus, WATCHES, type MarketSignal } from './market';
 import { BOARD_ROLES, type Opportunity, type WatchId } from './opportunity';
 import { ROLES } from './roles';
@@ -6,9 +7,9 @@ import type { AutomationMode, AutomationRun, AutomationStatus, Role } from './ty
 
 /**
  * Radar automations: separate from Tech's automations, they only feed the Opportunity Radar.
- * Same rules as every FlightDeck automation:
- *  1. Each starts as a dry run, which says what it would do and changes nothing.
- *  2. It can be switched on only after one dry run.
+ * Same rules as every FlightDeck automation. People see a dry run as a "test":
+ *  1. Each starts untested; a test (dry run) says what it would do and changes nothing.
+ *  2. It can be switched on only after one test.
  *  3. "Get it ready, then ask" keeps the approval: a run asks the people it tells.
  *  4. A daily cap: past it, the run is skipped and the owner is told.
  *  5. Board seats and the pipeline owner manage them; a paused one does no real run.
@@ -68,7 +69,25 @@ export interface GrowthResult {
   error?: string;
 }
 
+/** What a person sees: not tested yet, tested, on or paused (the same words as Tech's automations). */
+export type GrowthStage = AutomationStage;
+
+/** The one next step Simple view offers. */
+export interface GrowthStep {
+  type: GrowthAction['type'];
+  label: string;
+}
+
 export const MAX_RUNS_KEPT = 20;
+export const GROWTH_STAGE_LABEL: Readonly<Record<GrowthStage, string>> = STAGE_LABEL;
+/** do and do_tell read the same here on purpose: either way it acts by itself and tells people. */
+export const GROWTH_MODE_LABEL: Readonly<Record<AutomationMode, string>> = { do: 'Acts on its own', do_tell: 'Acts on its own', ask: 'Asks a person first' };
+const NEXT_STEP: Readonly<Record<GrowthStage, GrowthStep>> = {
+  fresh: { type: 'dry_run', label: 'Test it' },
+  tested: { type: 'switch_on', label: 'Switch on' },
+  on: { type: 'pause', label: 'Pause' },
+  paused: { type: 'switch_on', label: 'Switch on again' },
+};
 export const GROWTH_MANAGERS: readonly Role[] = BOARD_ROLES;
 export const GROWTH_MANAGERS_TEXT = `Only the board and the pipeline owner manage Radar automations: ${GROWTH_MANAGERS.map((r) => ROLES[r].short).join(', ')}.`;
 
@@ -80,6 +99,32 @@ export function initialGrowthStates(list: readonly GrowthAutomation[]): GrowthSt
   return Object.fromEntries(
     list.map((a): [string, GrowthState] => [a.id, { id: a.id, status: 'trial', runs: [], seq: 0, hasDryRun: false, day: 0, realToday: 0, handled: [] }]),
   );
+}
+
+export function growthStage(state: Pick<GrowthState, 'status' | 'hasDryRun'>): GrowthStage {
+  if (state.status === 'trial') return state.hasDryRun ? 'tested' : 'fresh';
+  return state.status;
+}
+
+/** Test it, then switch it on, then pause it (or switch it on again): always a step the rules accept. */
+export function nextGrowthStep(state: Pick<GrowthState, 'status' | 'hasDryRun'>): GrowthStep {
+  return NEXT_STEP[growthStage(state)];
+}
+
+/** "PO", "PO and Head of Tech", "A, B and C". */
+function andList(names: readonly string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
+}
+
+/** Who it tells, joined in plain words: "PO and Head of Tech". */
+export function growthTellsText(a: GrowthAutomation): string {
+  return andList(a.tells.map((r) => ROLES[r].short));
+}
+
+/** What switching it on means, in plain words. */
+export function switchedOnText(a: GrowthAutomation): string {
+  const who = growthTellsText(a);
+  return a.mode === 'ask' ? `From now on it gets the work ready and asks ${who} first.` : `From now on it does the work and tells ${who}.`;
 }
 
 /** Real runs that did work today (IST); a new day starts at zero. */
@@ -167,7 +212,7 @@ function outcomeOf(a: GrowthAutomation, state: GrowthState, c: GrowthContext, dr
   const work = growthWork(a, c, state.handled);
   const none = { counted: false, acted: [] };
   if (dry) {
-    const text = work.count === 0 ? `Dry run: nothing to do; ${work.phrase}.` : `Dry run: would ${work.phrase}.`;
+    const text = work.count === 0 ? `Test: nothing to do right now (${work.phrase}). Nothing was changed.` : `Test: it would ${work.phrase}. Nothing was changed.`;
     return { ...none, run: { ...base, dry: true, result: 'would', text } };
   }
   if (work.count === 0) return { ...none, run: { ...base, dry: false, result: 'done', text: `Nothing to do: ${work.phrase}.` } };
@@ -180,7 +225,7 @@ function outcomeOf(a: GrowthAutomation, state: GrowthState, c: GrowthContext, dr
   return { run, counted: true, acted: work.ids };
 }
 
-/** The state after one run: the log, the dry-run flag, today's count and the handled cards. */
+/** The state after one run: the log, the tested flag, today's count and the handled cards. */
 function afterRun(state: GrowthState, o: Outcome, now: number): GrowthState {
   const day = istDayStart(now);
   return {
@@ -205,14 +250,14 @@ export function applyGrowthAction(list: readonly GrowthAutomation[], states: Gro
   switch (action.type) {
     case 'switch_on':
       if (state.status === 'on') return { states, error: `“${a.when}” is already on.` };
-      if (!state.hasDryRun) return { states, error: `Do one dry run first: “${a.when}” has not had one yet.` };
+      if (!state.hasDryRun) return { states, error: `Test it once first: “${a.when}” has not been tested yet.` };
       return { states: withState(states, { ...state, status: 'on' }) };
     case 'pause':
       if (state.status !== 'on') return { states, error: `“${a.when}” is not on, so there is nothing to pause.` };
       return { states: withState(states, { ...state, status: 'paused' }) };
     case 'run':
       if (state.status === 'paused') return { states, error: 'It is paused. Switch it on again to run it.' };
-      if (state.status !== 'on') return { states, error: 'Switch it on first. Until then it only does dry runs.' };
+      if (state.status !== 'on') return { states, error: 'Switch it on first. Until then it only runs tests.' };
       break;
     case 'dry_run':
       break;

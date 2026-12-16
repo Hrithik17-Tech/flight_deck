@@ -39,12 +39,12 @@ export function AutomationsPage() {
         eyebrow="Automations"
         icon={<Zap size={14} />}
         title="When this happens, do that"
-        lede="A rule a named person writes once. Flight Control watches for the event, the agent that owns the action does it, the right people are told, and the black box keeps every run. Each new one starts as a dry run."
+        lede="A rule a named person writes once. Flight Control watches for the event, the agent that owns the action does it, the right people are told, and the black box keeps every run. Each new one is tested before it goes on."
         actions={canCreate && !building ? <Button variant="primary" icon={<Plus size={16} />} onClick={() => setBuilding(true)}>New automation</Button> : undefined}
       >
         <div className="mt-4 flex flex-wrap gap-2">
           <Counter icon={<Power size={16} />} label="on" value={count('on')} />
-          <Counter icon={<FlaskConical size={16} />} label="in a dry run" value={count('trial')} />
+          <Counter icon={<FlaskConical size={16} />} label="not on yet" value={count('trial')} />
           <Counter icon={<CirclePause size={16} />} label="paused" value={count('paused')} />
           <Counter icon={<Zap size={16} />} label="runs today" value={today} />
         </div>
@@ -64,7 +64,7 @@ export function AutomationsPage() {
         </Card>
       </Section>
 
-      <Section title="Automations" subtitle="Dry runs first, then the ones that are on. Pause any of them; history is kept.">
+      <Section title="Automations" subtitle="The ones not on yet first, then the ones that are on. Pause any of them; history is kept.">
         <div className="space-y-3">
           {list.map((a) => <AutomationRow key={a.id} a={a} />)}
         </div>

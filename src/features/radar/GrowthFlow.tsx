@@ -17,7 +17,7 @@ function schedule(id: GrowthMember['id'], states: GrowthStates | undefined): str
   const when = own.length === 1 ? own[0].when : `${own[0].when} +${own.length - 1} more`;
   if (!states) return when;
   const on = own.filter((a) => states[a.id]?.status === 'on').length;
-  return `${when} · ${on > 0 ? `${on} on` : 'dry run'}`;
+  return `${when} · ${on > 0 ? `${on} on` : 'not on yet'}`;
 }
 
 function Node({ member, n, states }: { member: GrowthMember; n: number; states?: GrowthStates }) {

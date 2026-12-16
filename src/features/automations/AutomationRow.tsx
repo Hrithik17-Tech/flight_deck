@@ -2,7 +2,7 @@ import { ChevronDown, CirclePause, FlaskConical, Power, Zap } from 'lucide-react
 import { useState } from 'react';
 import { triggerById } from '../../data/automations';
 import { personaById } from '../../data/people';
-import { canPause, createRights, hasDryRun, listJoin, lowerFirst, MODE_LABEL, roleWord, runsToday } from '../../domain/automations';
+import { automationStage, canPause, createRights, hasDryRun, listJoin, lowerFirst, MODE_LABEL, roleWord, runsToday, STAGE_LABEL, type AutomationStage } from '../../domain/automations';
 import type { Automation } from '../../domain/types';
 import { LevelBadge } from '../../components/badges';
 import { ExpertOnly } from '../../components/RoleHints';
@@ -16,11 +16,7 @@ import { Icon } from '../../ui/Icon';
 import { CodeBlock, TimeAgo } from '../../ui/Layout';
 import { HowItRuns } from './HowItRuns';
 
-const STATUS: Record<Automation['status'], { label: string; tone: 'good' | 'warn' | 'neutral' }> = {
-  on: { label: 'On', tone: 'good' },
-  trial: { label: 'Dry run', tone: 'warn' },
-  paused: { label: 'Paused', tone: 'neutral' },
-};
+const STAGE_TONE: Record<AutomationStage, 'good' | 'warn' | 'neutral'> = { fresh: 'neutral', tested: 'warn', on: 'good', paused: 'neutral' };
 
 function ruleAsCode(a: Automation): string {
   return [
@@ -49,12 +45,12 @@ export function AutomationRow({ a }: { a: Automation }) {
   const { setAutomationStatus, tryAutomation } = useActions();
   const trigger = triggerById(a.triggerId);
   const owner = personaById(a.ownerId);
-  const st = STATUS[a.status];
+  const stage = automationStage(a);
   const rights = createRights(perms, persona.role, a.mode, a.level, a.env);
   const mayPause = canPause(perms, persona.role, persona.id, a);
   const agent = a.agentId === 'fc' ? 'Flight Control' : names[a.agentId] ?? `${a.agentId} agent`;
   const today = runsToday(a, now);
-  const tryLabel = a.status === 'trial' ? 'Dry run' : 'Simulate the trigger';
+  const tryLabel = a.status === 'trial' ? 'Test' : 'Simulate the trigger';
   const mayRun = useCan('automations.manage');
   return (
     <Card padded={false} className={cn(a.status === 'paused' && 'opacity-80')} data-testid={`automation-${a.id}`}>
@@ -65,7 +61,7 @@ export function AutomationRow({ a }: { a: Automation }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[15.5px] font-bold text-ink">{a.name}</h3>
-            <Badge tone={st.tone}>{st.label}</Badge>
+            <Badge tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</Badge>
             <LevelBadge level={a.level} />
             <span className="text-[12px] font-semibold text-muted">{MODE_LABEL[a.mode]}</span>
           </div>
@@ -91,7 +87,7 @@ export function AutomationRow({ a }: { a: Automation }) {
               variant="good"
               icon={<Power size={14} />}
               disabled={!hasDryRun(a)}
-              title={hasDryRun(a) ? 'Flight Control starts watching for it' : 'Run it once as a dry run first'}
+              title={hasDryRun(a) ? 'Flight Control starts watching for it' : 'Test it once first'}
               onClick={() => setAutomationStatus(a.id, 'on')}
             >
               Switch on
@@ -115,7 +111,7 @@ export function AutomationRow({ a }: { a: Automation }) {
       </div>
       {a.status === 'trial' && !hasDryRun(a) && (
         <div className="mx-4 mb-3 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--warn)_55%,transparent)] px-3 py-2 text-[12.5px] text-ink-2">
-          New automations start as a dry run. Press <b>Dry run</b> to see exactly what it would do; nothing changes. Then it can be switched on.
+          A new automation is not on yet. Press <b>Test</b> to see exactly what it would do; nothing changes. Then it can be switched on.
         </div>
       )}
       {open && (
@@ -130,7 +126,7 @@ export function AutomationRow({ a }: { a: Automation }) {
                 {a.runs.map((r) => (
                   <li key={r.id} className="flex gap-2 text-[13px]">
                     <span className="w-24 shrink-0 text-muted"><TimeAgo at={r.at} /></span>
-                    <Badge tone={r.dry ? 'neutral' : r.result === 'skipped' ? 'warn' : r.result === 'asked' ? 'person' : 'good'}>{r.dry ? 'dry run' : r.result}</Badge>
+                    <Badge tone={r.dry ? 'neutral' : r.result === 'skipped' ? 'warn' : r.result === 'asked' ? 'person' : 'good'}>{r.dry ? 'test' : r.result}</Badge>
                     <span className="min-w-0 text-ink-2">{r.text}</span>
                   </li>
                 ))}

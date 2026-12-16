@@ -119,14 +119,14 @@ function seed(spec: SeedSpec, t: number): Automation {
   };
 }
 
-/** Five rules the team already runs, one still in its dry run. Owners hold the rights each one needs. */
+/** Five rules the team already runs, one still being tested. Owners hold the rights each one needs. */
 export function seedAutomations(t: number): Automation[] {
   const specs: SeedSpec[] = [
     {
       id: 'auto-uat-rollback', name: 'Roll UAT back when the smoke test fails', triggerId: 'smoke_failed', actionId: 'rollback', project: 'fees_api', env: 'uat',
       mode: 'do_tell', tell: ['developer', 'qa'], ownerId: 'farah', status: 'on', ageDays: 12,
       runs: [
-        { at: t - 2 * DAY - 3 * HOUR, dry: true, result: 'would', text: 'Dry run: the AWS DevOps agent would have rolled Fees API (UAT) back to fees_api:uat-2027.01.10.' },
+        { at: t - 2 * DAY - 3 * HOUR, dry: true, result: 'would', text: 'Test: the AWS DevOps agent would have rolled Fees API (UAT) back to fees_api:uat-2027.01.10. Nothing was changed.' },
         { at: t - 20 * HOUR, dry: false, result: 'done', text: 'Smoke test failed on fees_api uat-2027.01.14 (/health 503). The AWS DevOps agent rolled back to uat-2027.01.10 in 2 min; Kabir and Ishita were told, with an Undo.' },
       ],
     },
@@ -150,7 +150,7 @@ export function seedAutomations(t: number): Automation[] {
     {
       id: 'auto-prod-errors', name: 'Get a production rollback ready when errors jump', triggerId: 'errors_jump', actionId: 'rollback', project: 'lms_portal', env: 'master',
       mode: 'ask', tell: ['developer', 'manager'], ownerId: 'vikram', status: 'on', ageDays: 6,
-      runs: [{ at: t - 3 * DAY, dry: true, result: 'would', text: 'Dry run: the AWS DevOps agent would have prepared a rollback of LMS portal (production) and asked the manager (L3).' }],
+      runs: [{ at: t - 3 * DAY, dry: true, result: 'would', text: 'Test: the AWS DevOps agent would have prepared a rollback of LMS portal (production) and asked the manager (L3). Nothing was changed.' }],
     },
     {
       id: 'auto-scan-fix', name: 'Draft a fix branch for HIGH scan findings', triggerId: 'scan_high', actionId: 'fix_branch', project: 'crm_portal', env: 'uat',

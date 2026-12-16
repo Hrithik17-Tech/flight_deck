@@ -4,10 +4,15 @@ import type { Opportunity } from './opportunity';
 import {
   applyGrowthAction,
   canManageGrowth,
+  GROWTH_MODE_LABEL,
+  GROWTH_STAGE_LABEL,
+  growthStage,
   growthWork,
   initialGrowthStates,
   MAX_RUNS_KEPT,
+  nextGrowthStep,
   realRunsToday,
+  switchedOnText,
   type GrowthAutomation,
   type GrowthContext,
   type GrowthStates,
@@ -62,7 +67,7 @@ describe('every Radar automation starts as a dry run', () => {
     const r = applyGrowthAction(list, states, { type: 'dry_run', id: 'a' }, 'admin', ctx({ signals: [signal('s1', 'M2'), signal('s2', 'M3')] }));
     expect(r.error).toBeUndefined();
     expect(r.run).toMatchObject({ dry: true, result: 'would', at: now, by: 'admin' });
-    expect(r.run?.text).toMatch(/^Dry run: would /);
+    expect(r.run?.text).toMatch(/^Test: it would .*\. Nothing was changed\.$/);
     expect(r.states.a.runs[0]).toEqual(r.run);
     expect(states.a.runs).toHaveLength(0);
   });
@@ -70,7 +75,7 @@ describe('every Radar automation starts as a dry run', () => {
   it('can be switched on only after one dry run', () => {
     const states = fresh();
     const refused = applyGrowthAction(list, states, { type: 'switch_on', id: 'a' }, 'admin', ctx());
-    expect(refused.error).toMatch(/dry run first/i);
+    expect(refused.error).toMatch(/test it once first/i);
     const tried = applyGrowthAction(list, states, { type: 'dry_run', id: 'a' }, 'admin', ctx()).states;
     expect(applyGrowthAction(list, tried, { type: 'switch_on', id: 'a' }, 'admin', ctx()).states.a.status).toBe('on');
   });
@@ -181,7 +186,7 @@ describe('what each job works on, from the live Radar', () => {
     expect(first.run?.text).toMatch(/^Done: file 2 board picks/);
     const second = applyGrowthAction(one, first.states, { type: 'run', id: 'f' }, 'admin', c);
     expect(second.run?.text).toMatch(/^Nothing to do: /);
-    expect(applyGrowthAction(one, second.states, { type: 'dry_run', id: 'f' }, 'admin', c).run?.text).toMatch(/^Dry run: nothing to do/);
+    expect(applyGrowthAction(one, second.states, { type: 'dry_run', id: 'f' }, 'admin', c).run?.text).toMatch(/^Test: nothing to do right now/);
   });
 
   it('score: only outside cards still waiting to be scored', () => {
@@ -222,10 +227,10 @@ describe('what each job works on, from the live Radar', () => {
     expect(w.phrase).toContain('Stopped one');
   });
 
-  it('a dry run with nothing to do says so plainly, never “would no …”', () => {
+  it('a test with nothing to do says so plainly, never “would no …”', () => {
     const one = [auto({ id: 'l', job: 'lesson', watches: undefined })];
     const r = applyGrowthAction(one, initialGrowthStates(one), { type: 'dry_run', id: 'l' }, 'admin', ctx());
-    expect(r.run?.text).toBe('Dry run: nothing to do; no test has ended and no bid result came in.');
+    expect(r.run?.text).toBe('Test: nothing to do right now (no test has ended and no bid result came in). Nothing was changed.');
   });
 
   it('a real run with nothing to do says so plainly', () => {
@@ -233,5 +238,46 @@ describe('what each job works on, from the live Radar', () => {
     const live = applyGrowthAction([auto({ id: 'l', job: 'lesson', watches: undefined })], tried, { type: 'switch_on', id: 'l' }, 'admin', ctx()).states;
     const r = applyGrowthAction([auto({ id: 'l', job: 'lesson', watches: undefined })], live, { type: 'run', id: 'l' }, 'admin', ctx());
     expect(r.run?.text).toMatch(/^Nothing to do: /);
+  });
+});
+
+describe('what a person sees: one plain next step per automation', () => {
+  const tried = (): GrowthStates => applyGrowthAction(list, fresh(), { type: 'dry_run', id: 'a' }, 'admin', ctx()).states;
+  const switchedOn = (): GrowthStates => applyGrowthAction(list, tried(), { type: 'switch_on', id: 'a' }, 'admin', ctx()).states;
+  const paused = (): GrowthStates => applyGrowthAction(list, switchedOn(), { type: 'pause', id: 'a' }, 'admin', ctx()).states;
+
+  it('names the stage: not on yet, tested, on or paused', () => {
+    expect(growthStage(fresh().a)).toBe('fresh');
+    expect(growthStage(tried().a)).toBe('tested');
+    expect(growthStage(switchedOn().a)).toBe('on');
+    expect(growthStage(paused().a)).toBe('paused');
+    expect(GROWTH_STAGE_LABEL).toEqual({ fresh: 'Not on yet', tested: 'Tested', on: 'On', paused: 'Paused' });
+  });
+
+  it('offers one step at a time: test it, switch on, pause, switch on again', () => {
+    expect(nextGrowthStep(fresh().a)).toEqual({ type: 'dry_run', label: 'Test it' });
+    expect(nextGrowthStep(tried().a)).toEqual({ type: 'switch_on', label: 'Switch on' });
+    expect(nextGrowthStep(switchedOn().a)).toEqual({ type: 'pause', label: 'Pause' });
+    expect(nextGrowthStep(paused().a)).toEqual({ type: 'switch_on', label: 'Switch on again' });
+  });
+
+  it('every offered step is one the rules accept', () => {
+    let states = fresh();
+    for (let i = 0; i < 4; i++) {
+      const r = applyGrowthAction(list, states, { type: nextGrowthStep(states.a).type, id: 'a' }, 'admin', ctx());
+      expect(r.error, `step ${i}`).toBeUndefined();
+      states = r.states;
+    }
+    expect(growthStage(states.a)).toBe('on');
+  });
+
+  it('says how it acts in plain words', () => {
+    expect(GROWTH_MODE_LABEL.do).toBe('Acts on its own');
+    expect(GROWTH_MODE_LABEL.ask).toBe('Asks a person first');
+  });
+
+  it('says what switching on means, naming who is told or asked', () => {
+    expect(switchedOnText(auto({ tells: ['product_owner', 'head_of_tech'] }))).toBe('From now on it does the work and tells PO and Head of Tech.');
+    expect(switchedOnText(auto({ mode: 'ask', tells: ['product_owner'] }))).toBe('From now on it gets the work ready and asks PO first.');
   });
 });
