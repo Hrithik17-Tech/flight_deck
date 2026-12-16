@@ -51,12 +51,15 @@ handed out by the super admin.
   to any other sign-in.
 - A sign-in lasts 12 hours. Sign out from the seat menu in the top bar.
 
-### Deploy on Render
+### Deploy on Vercel
 
-`render.yaml` describes a **static site** (`flightdeck`): build `npm ci --include=dev && npm run build`,
-publish `dist`. Set `VITE_API_BASE_URL` to the API's Render address (for example
-`https://flightdeck-api.onrender.com`) and put this site's address in the API's `CORS_ORIGINS`. Hash routing
-keeps every screen on the one `index.html`, so no rewrite rules are needed.
+Live: https://flightdeck-red-theta.vercel.app, talking to the API at https://flightdeck-api-u7bf.onrender.com.
+
+The Vercel project builds `main` on every push: framework **Vite**, build `npm run build`, output `dist`.
+Set `VITE_API_BASE_URL` to the API's address (type **Config**: it is a public address, not a secret) and
+redeploy, because the value is written into the page at build time. The API must list this site's address
+in its `CORS_ORIGINS`; preview builds have their own addresses, so they can sign in only if those are listed
+too. Hash routing keeps every screen on the one `index.html`, so no rewrite rules are needed.
 
 ### Radar agents in Open WebUI
 
