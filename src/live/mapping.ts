@@ -6,18 +6,23 @@ import type { PoaAsk, PoaFlow, PoaIncident, PoaSummaryRun } from './types';
  * The stage order follows POA's own control room (poa/static/flow.js) so both apps always agree.
  */
 
-/** POA's 14 team steps, in order. */
+/** POA's 13 team steps, in order. The TDRF agent was removed on 16 Dec 2026: POA hands the plan straight to the
+ * Architecture agent. */
 export const TEAM_STEPS = [
-  'Intake', 'Requirements', 'Scope', 'Project', 'Memory', 'Plan', 'TDRF', 'Architecture', 'Jira', 'Git', 'Coding',
+  'Intake', 'Requirements', 'Scope', 'Project', 'Memory', 'Plan', 'Architecture', 'Jira', 'Git', 'Coding',
   'Testing', 'Handoff', 'Delivered',
 ] as const;
 
+/** The last step: delivered. */
+export const DONE_STEP = TEAM_STEPS.length - 1;
+
 const STAGE_TO_STEP: Record<string, number> = {
-  PLANNED: 6, TDRF_CREATED: 7, ARCH_DRAFTED: 7, ARCH_APPROVED: 8, JIRA_CREATED: 9, BRANCHED: 10, CODED: 11,
-  REWORK: 10, TESTED: 12, DELIVERED: 13,
+  // TDRF_CREATED: requests POA recorded before the TDRF agent was removed
+  PLANNED: 6, TDRF_CREATED: 6, ARCH_DRAFTED: 6, ARCH_APPROVED: 7, JIRA_CREATED: 8, BRANCHED: 9, CODED: 10,
+  REWORK: 9, TESTED: 11, DELIVERED: 12,
 };
 
-/** Where a request is in the team pipeline, 0–13. */
+/** Where a request is in the team pipeline, 0–12. */
 export function teamIndex(status: string, stage: string | null | undefined, asks: PoaAsk[] = []): number {
   switch (status) {
     case 'CREATED': case 'INTAKE_DONE': case 'INTAKE_REVIEW': return 0;
@@ -33,7 +38,7 @@ export function teamIndex(status: string, stage: string | null | undefined, asks
     case 'PROJECT_CONFIRMED': case 'AWAITING_MEMORY': return 4;
     case 'MEMORY_CHECKED': case 'GAP_ANALYSED': case 'AWAITING_PLAN_APPROVAL': case 'PLAN_INVALID': case 'PLAN_APPROVED':
       return 5;
-    case 'COMPLETED': case 'COMPLETED_WITH_ISSUES': return 13;
+    case 'COMPLETED': case 'COMPLETED_WITH_ISSUES': return DONE_STEP;
     default: return stage && stage in STAGE_TO_STEP ? STAGE_TO_STEP[stage] : status === 'HANDED_OFF' ? 6 : 0;
   }
 }
@@ -43,10 +48,10 @@ export const JOURNEY: { label: string; who: string; steps: number[] }[] = [
   { label: 'Understanding your request', who: 'POA', steps: [0, 1, 2, 3] },
   { label: 'Checking what already exists', who: 'Memory agent', steps: [4] },
   { label: 'Planning the work', who: 'POA', steps: [5] },
-  { label: 'Recording and designing', who: 'TDRF and Architecture agents', steps: [6, 7] },
-  { label: 'Creating tickets', who: 'Jira agent', steps: [8] },
-  { label: 'Building and testing', who: 'Git, Coding and Testing agents', steps: [9, 10, 11] },
-  { label: 'Delivered', who: 'Handoff agent', steps: [12, 13] },
+  { label: 'Designing', who: 'Architecture agent', steps: [6] },
+  { label: 'Creating tickets', who: 'Jira agent', steps: [7] },
+  { label: 'Building and testing', who: 'Git, Coding and Testing agents', steps: [8, 9, 10] },
+  { label: 'Delivered', who: 'Handoff agent', steps: [11, 12] },
 ];
 
 export function journeyIndex(idx: number): number {
@@ -61,14 +66,13 @@ const TO_FLIGHTDECK: { step: StepId; status: StatusId }[] = [
   { step: 'research', status: 'submitted' },   // 3 Project
   { step: 'research', status: 'submitted' },   // 4 Memory
   { step: 'h1', status: 'tbd' },               // 5 Plan approval
-  { step: 'spec', status: 'open' },            // 6 TDRF
-  { step: 'spec', status: 'spec_draft' },      // 7 Architecture
-  { step: 'h2', status: 'spec_approved' },     // 8 Jira
-  { step: 'branch', status: 'in_jira' },       // 9 Git
-  { step: 'build', status: 'in_build' },       // 10 Coding
-  { step: 'test', status: 'in_dev' },          // 11 Testing
-  { step: 'release', status: 'accepted' },     // 12 Handoff
-  { step: 'close', status: 'closed' },         // 13 Delivered
+  { step: 'spec', status: 'spec_draft' },      // 6 Architecture
+  { step: 'h2', status: 'spec_approved' },     // 7 Jira
+  { step: 'branch', status: 'in_jira' },       // 8 Git
+  { step: 'build', status: 'in_build' },       // 9 Coding
+  { step: 'test', status: 'in_dev' },          // 10 Testing
+  { step: 'release', status: 'accepted' },     // 11 Handoff: the pull request waits for a person to merge
+  { step: 'close', status: 'closed' },         // 12 Delivered
 ];
 
 export function flightdeckStep(idx: number, poaStatus: string): { stepId: StepId; status: StatusId } {
@@ -81,13 +85,12 @@ export function flightdeckStep(idx: number, poaStatus: string): { stepId: StepId
 export const TEAM_AGENTS: { id: string; name: string; does: string; steps: number[] }[] = [
   { id: 'poa', name: 'POA', does: 'Understands the request, asks what is needed and plans the work', steps: [0, 1, 2, 3, 5] },
   { id: 'memory', name: 'Memory agent', does: 'Checks what already exists in the code', steps: [4] },
-  { id: 'tdrf', name: 'TDRF agent', does: 'Records the request in TDRF', steps: [6] },
-  { id: 'architecture', name: 'Architecture agent', does: 'Designs how it will be built; a person approves', steps: [7] },
-  { id: 'jira', name: 'Jira agent', does: 'Creates the tickets; a person says yes to each', steps: [8] },
-  { id: 'git', name: 'Git agent', does: 'Creates the branch', steps: [9] },
-  { id: 'coding', name: 'Coding agent', does: 'Writes and checks the code', steps: [10] },
-  { id: 'testing', name: 'Testing agent', does: 'Tests the change', steps: [11] },
-  { id: 'handoff', name: 'Handoff agent', does: 'Hands it over and closes the request', steps: [12] },
+  { id: 'architecture', name: 'Architecture agent', does: 'Designs how it will be built; a person approves', steps: [6] },
+  { id: 'jira', name: 'Jira agent', does: 'Creates the tickets; a person says yes to each', steps: [7] },
+  { id: 'git', name: 'Git agent', does: 'Creates the branch', steps: [8] },
+  { id: 'coding', name: 'Coding agent', does: 'Writes and checks the code', steps: [9] },
+  { id: 'testing', name: 'Testing agent', does: 'Tests the change', steps: [10] },
+  { id: 'handoff', name: 'Handoff agent', does: 'Opens the pull request; delivered when a person merges it', steps: [11] },
 ];
 
 export type AgentState = 'done' | 'working' | 'waiting' | 'problem' | 'later';
@@ -105,7 +108,7 @@ export function agentState(agentId: string, idx: number, flow?: Partial<Pick<Poa
 
 /** Who owns the next move for a request handed to the team agents. */
 const NEXT_OWNER: Record<string, string> = {
-  PLANNED: 'tdrf', TDRF_CREATED: 'architecture', ARCH_DRAFTED: 'architecture', ARCH_APPROVED: 'jira',
+  PLANNED: 'architecture', TDRF_CREATED: 'architecture', ARCH_DRAFTED: 'architecture', ARCH_APPROVED: 'jira',
   JIRA_CREATED: 'git', BRANCHED: 'coding', REWORK: 'coding', CODED: 'testing', TESTED: 'handoff',
 };
 
@@ -140,7 +143,7 @@ export function rightNow(run: Pick<PoaSummaryRun, 'status' | 'stage'>, flow?: Pa
   }
   if (run.status === 'AWAITING_MEMORY') return { who: 'agent', title: 'With the Memory agent', detail: 'Checking what already exists in the code.' };
   if (run.status === 'HANDED_OFF') {
-    const owner = NEXT_OWNER[run.stage ?? 'PLANNED'] ?? 'tdrf';
+    const owner = NEXT_OWNER[run.stage ?? 'PLANNED'] ?? 'architecture';
     const st = flow?.agent_status?.[owner];
     const arch = run.stage === 'ARCH_DRAFTED' ? 'The architecture is drafted; a person approves the readback.' : '';
     return { who: 'agent', title: `With the ${agentName(owner)}`, detail: st?.message || arch || agentDoes(owner) };

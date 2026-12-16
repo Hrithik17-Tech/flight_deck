@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { liveCounts, liveRows } from './board';
-import { agentState, flightdeckStep, journeyIndex, rightNow, teamIndex, toMillis } from './mapping';
+import { TEAM_AGENTS, TEAM_STEPS, agentState, flightdeckStep, journeyIndex, rightNow, teamIndex, toMillis } from './mapping';
 import asks from './fixtures/asks.json';
 import flowBranched from './fixtures/flow_RUN-C01AF3.json';
 import flowJira from './fixtures/flow_RUN-99EF8A.json';
@@ -20,7 +20,7 @@ describe('teamIndex', () => {
     expect(teamIndex('CREATED', null)).toBe(0);
     expect(teamIndex('AWAITING_CLARIFICATION', null)).toBe(1);
     expect(teamIndex('AWAITING_PLAN_APPROVAL', null)).toBe(5);
-    expect(teamIndex('COMPLETED', 'DELIVERED')).toBe(13);
+    expect(teamIndex('COMPLETED', 'DELIVERED')).toBe(12);
   });
   it('places a waiting requester by the kind of question', () => {
     const ask = (kind: string) => [{ kind, answered: null, blocking: true } as PoaAsk];
@@ -30,20 +30,27 @@ describe('teamIndex', () => {
   });
   it('follows the team stage after the hand-off', () => {
     expect(teamIndex('HANDED_OFF', 'PLANNED')).toBe(6);
-    expect(teamIndex('HANDED_OFF', 'JIRA_CREATED')).toBe(9);
-    expect(teamIndex('HANDED_OFF', 'BRANCHED')).toBe(10);
-    expect(teamIndex('HANDED_OFF', 'REWORK')).toBe(10);
+    expect(teamIndex('HANDED_OFF', 'JIRA_CREATED')).toBe(8);
+    expect(teamIndex('HANDED_OFF', 'BRANCHED')).toBe(9);
+    expect(teamIndex('HANDED_OFF', 'REWORK')).toBe(9);
     expect(teamIndex('HANDED_OFF', null)).toBe(6);
+  });
+  it('has no TDRF step: the plan goes straight to the Architecture agent', () => {
+    expect(TEAM_STEPS).not.toContain('TDRF');
+    expect(TEAM_STEPS[6]).toBe('Architecture');
+    expect(TEAM_AGENTS.map((a) => a.id)).not.toContain('tdrf');
+    expect(teamIndex('HANDED_OFF', 'TDRF_CREATED')).toBe(6);         // a request recorded before the change
+    expect(rightNow({ status: 'HANDED_OFF', stage: 'PLANNED' }).title).toBe('With the Architecture agent');
   });
 });
 
 describe('journey and FlightDeck steps', () => {
   it('maps every team step to one of seven stages', () => {
-    expect([0, 4, 5, 7, 8, 10, 13].map(journeyIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect([0, 4, 5, 6, 7, 9, 12].map(journeyIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
   it('draws coding as build and a cancelled request as not taken', () => {
-    expect(flightdeckStep(10, 'HANDED_OFF')).toEqual({ stepId: 'build', status: 'in_build' });
-    expect(flightdeckStep(10, 'CANCELLED').status).toBe('not_taken');
+    expect(flightdeckStep(9, 'HANDED_OFF')).toEqual({ stepId: 'build', status: 'in_build' });
+    expect(flightdeckStep(9, 'CANCELLED').status).toBe('not_taken');
     expect(flightdeckStep(99, 'COMPLETED')).toEqual({ stepId: 'close', status: 'closed' });
   });
 });
@@ -77,13 +84,13 @@ describe('rightNow', () => {
 
 describe('agentState', () => {
   it('marks earlier agents done, the current one working and later ones later', () => {
-    expect(agentState('jira', 10)).toBe('done');
-    expect(agentState('coding', 10)).toBe('working');
-    expect(agentState('coding', 10, null, true)).toBe('waiting');
-    expect(agentState('testing', 10)).toBe('later');
+    expect(agentState('jira', 9)).toBe('done');
+    expect(agentState('coding', 9)).toBe('working');
+    expect(agentState('coding', 9, null, true)).toBe('waiting');
+    expect(agentState('testing', 9)).toBe('later');
   });
   it('shows an open problem on its agent', () => {
-    expect(agentState('coding', 10, flowBranched as unknown as PoaFlow)).toBe('problem');
+    expect(agentState('coding', 9, flowBranched as unknown as PoaFlow)).toBe('problem');
   });
 });
 
@@ -97,9 +104,9 @@ describe('the board from real POA data', () => {
     expect([...times].sort((a, b) => b - a)).toEqual(times);
   });
   it('puts each request on the right stage', () => {
-    expect(byId['RUN-2BACAF']).toMatchObject({ idx: 13, status: 'closed', now: { who: 'none' } });
-    expect(byId['RUN-99EF8A']).toMatchObject({ idx: 9, stepId: 'branch' });
-    expect(byId['RUN-C01AF3']).toMatchObject({ idx: 10, problems: 1, now: { who: 'person' } });
+    expect(byId['RUN-2BACAF']).toMatchObject({ idx: 12, status: 'closed', now: { who: 'none' } });
+    expect(byId['RUN-99EF8A']).toMatchObject({ idx: 8, stepId: 'branch' });
+    expect(byId['RUN-C01AF3']).toMatchObject({ idx: 9, problems: 1, now: { who: 'person' } });
     expect(byId['RUN-44F7F1']).toMatchObject({ idx: 2, questions: 1, now: { who: 'person' } });
   });
   it('counts what needs attention', () => {

@@ -66,7 +66,7 @@ export const TEAM_BUILDS: TeamBuild[] = [
     name: 'POA · Parsing & Orchestration Agent',
     what: 'Turns a requirement in any format into a verified plan of work, hands each task to an agent, checks every result itself and asks a person at the points that matter.',
     status: 'live',
-    statusNote: 'Live on Vercel with working model calls (OpenAI gpt-4.1-mini). It runs the team pipeline end to end: Memory, TDRF, Architecture and Jira agents connected over poa.msg/v1, with a monitor, problems and code locks. The OpenAI key allows only small models so far.',
+    statusNote: 'Live on Vercel with working model calls (OpenAI gpt-4.1-mini). It runs the team pipeline end to end: Memory, Architecture, Jira, Git, Coding, Testing and Handoff agents over poa.msg/v1 (no TDRF agent since 16 Dec), with a monitor, problems and code locks. The OpenAI key allows only small models so far.',
     source: POA_SRC,
     fills: [
       { agentId: 'intake', how: 'Parser sub-agents read BRDs, PDFs, DOCX, transcripts, e-mail, sheets, JSON and images; a parse verifier checks coverage and fidelity.' },
@@ -82,7 +82,7 @@ export const TEAM_BUILDS: TeamBuild[] = [
       { step: 'Contracts and execution', detail: 'Immutable, versioned task contracts; build tasks run in isolated git worktrees.' },
       { step: 'Verification and recovery', detail: 'L1 deterministic, L2 evidence, L3 independent model review, L4 a person. Up to 3 retries with feedback.' },
       { step: 'Done', detail: 'A run report with requirements, decisions, tasks, verification and cost.' },
-      { step: 'Team pipeline', detail: 'Hands the plan to the TDRF, Architecture, Jira, Git, Coding and Testing agents over poa.msg/v1; a monitor chases silent agents, detects agents waiting on each other and locks code shared by two requests.' },
+      { step: 'Team pipeline', detail: 'Hands the plan straight to the Architecture agent, then on to the Jira, Git, Coding, Testing and Handoff agents over poa.msg/v1; a monitor chases silent agents, detects agents waiting on each other and locks code shared by two requests.' },
     ],
     can: [
       'Read requirements in any format and flag text addressed to an AI as prompt injection',
