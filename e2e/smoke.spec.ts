@@ -1,12 +1,44 @@
 import { expect, test, type Page } from '@playwright/test';
 
-/** Open FlightDeck fresh, as a persona, at a route. */
-async function open(page: Page, route: string, persona = 'rohan', extra = ''): Promise<string[]> {
+interface Seen {
+  authHeaders: (string | undefined)[];
+  models: string[];
+  prompts: string[];
+  memoryAsks: { agent: string; ideas: { title: string }[] }[];
+}
+
+/**
+ * Stand-in Open WebUI agents behind FlightDeck's /owui relay (each replies with its own id) and a stand-in
+ * project memory behind /memory/ask. Records what the browser sent.
+ */
+async function mockAgents(page: Page): Promise<Seen> {
+  const seen: Seen = { authHeaders: [], models: [], prompts: [], memoryAsks: [] };
+  await page.route('**/memory/ask', (r) => {
+    seen.authHeaders.push(r.request().headers()['authorization']);
+    seen.memoryAsks.push(r.request().postDataJSON() as Seen['memoryAsks'][number]);
+    return r.fulfill({ json: { text: 'Mock memory: the jobs area and jobs table exist.', verdict: 'partial', commit: 'wt-mock', current: true } });
+  });
+  await page.route('**/owui/api/models', (r) =>
+    r.fulfill({ json: { data: ['gpt-4.1', 'flightdeck-market-scout', 'flightdeck-fit-size', 'flightdeck-proposal', 'flightdeck-win-loss'].map((id) => ({ id })) } }),
+  );
+  await page.route('**/owui/api/chat/completions', (r) => {
+    const body = r.request().postDataJSON() as { model: string; messages: { content: string }[] };
+    seen.authHeaders.push(r.request().headers()['authorization']);
+    seen.models.push(body.model);
+    seen.prompts.push(body.messages[0].content);
+    return r.fulfill({ json: { choices: [{ message: { role: 'assistant', content: `Mock reply from ${body.model}.` } }] } });
+  });
+  return seen;
+}
+
+/** Open FlightDeck fresh, as a persona, at a route. Open WebUI is cut off unless a test mocks it first. */
+async function open(page: Page, route: string, persona = 'rohan', extra = '', agents: 'off' | 'mocked' = 'off'): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    if (m.type() === 'error' && !m.text().includes('net::ERR_FAILED')) errors.push(m.text());
   });
+  if (agents === 'off') await page.route('**/owui/**', (r) => r.abort());
   await page.goto(`/?reset=1&motion=reduced&as=${persona}${extra}#${route}`);
   await expect(page.locator('main h1').first()).toBeVisible();
   return errors;
@@ -126,6 +158,55 @@ test('Radar automations in Expert: a test first, then switch on and run; other s
   await expect(page.getByTestId('radar-automations-note')).toContainText('Only the board and the pipeline owner');
   await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Test', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Test all' })).toBeDisabled();
+});
+
+test('Radar AI steps go to their agent in Open WebUI; Flight Control’s steps use no AI; the key stays off the browser', async ({ page }) => {
+  const seen = await mockAgents(page);
+  await open(page, '/opportunity-radar', 'rajiv', '&depth=expert', 'mocked');
+  await expect(page.getByTestId('radar-agents-status')).toContainText('AI steps are done by 4 agents in Open WebUI');
+
+  const scout = page.getByTestId('growth-automation').filter({ hasText: 'Every day, 7 AM' });
+  await scout.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(scout.getByTestId('agent-reply')).toContainText('Market Scout says: Mock reply from flightdeck-market-scout.');
+
+  const filePick = page.getByTestId('growth-automation').filter({ hasText: 'When the board picks an idea' });
+  await filePick.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(filePick).toContainText('Test: it would file 1 board pick');
+  await expect(filePick.getByTestId('agent-reply')).toHaveCount(0);
+
+  expect(seen.models).toEqual(['flightdeck-market-scout']);
+  expect(seen.authHeaders).toEqual([undefined]);
+});
+
+test('Fit & Size checks the team’s project memory first; Market Scout does not', async ({ page }) => {
+  const seen = await mockAgents(page);
+  await open(page, '/opportunity-radar', 'rajiv', '&depth=expert', 'mocked');
+  await expect(page.getByTestId('radar-agents-status')).toContainText('AI steps are done by 4 agents in Open WebUI');
+
+  const scout = page.getByTestId('growth-automation').filter({ hasText: 'Every day, 7 AM' });
+  await scout.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(scout.getByTestId('agent-reply')).toContainText('Market Scout says:');
+  await expect(scout.getByTestId('agent-memory')).toHaveCount(0);
+
+  const score = page.getByTestId('growth-automation').filter({ hasText: 'When a new signal card is posted' });
+  await score.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(score.getByTestId('agent-reply')).toContainText('Fit & Size says: Mock reply from flightdeck-fit-size.');
+  await expect(score.getByTestId('agent-memory')).toContainText('Checked the team’s project memory first. (verdict partial · graph wt-mock)');
+
+  expect(seen.memoryAsks.map((m) => m.agent)).toEqual(['flightdeck-fit-size']);
+  expect(seen.memoryAsks[0].ideas.length).toBeGreaterThan(0);
+  expect(seen.prompts[0]).not.toContain('<memory>');
+  expect(seen.prompts[1]).toContain('<memory>\nMock memory: the jobs area and jobs table exist.\n</memory>');
+  expect(seen.authHeaders.every((h) => h === undefined)).toBe(true);
+});
+
+test('without Open WebUI the Radar says its agents are not connected, and runs keep their sample text', async ({ page }) => {
+  await open(page, '/opportunity-radar', 'rohan');
+  await expect(page.getByTestId('radar-agents-status')).toContainText('Agents not connected');
+  const scout = page.getByTestId('growth-automation').filter({ hasText: 'Every day, 7 AM' });
+  await scout.getByRole('button', { name: 'Test it' }).click();
+  await expect(scout).toContainText('Test: it would check');
+  await expect(scout.getByTestId('agent-reply')).toHaveCount(0);
 });
 
 test('Radar automations in Simple: one button per row walks test, switch on, pause', async ({ page }) => {

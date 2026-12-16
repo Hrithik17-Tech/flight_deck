@@ -29,6 +29,31 @@ npm run e2e          # end-to-end tests in your installed Chrome (run npm run bu
 Requires Node 20+. The production build inlines fonts, code and styles into a single HTML file,
 so it can be copied to the presentation laptop and opened without a server or internet.
 
+### Radar agents in Open WebUI
+
+The Opportunity Radar's AI steps are done by four agents in TLE's Open WebUI: Market Scout, Fit & Size,
+Proposal and Win/Loss (defined in `src/data/radarAgents.json`). Flight Control's steps use no AI.
+
+1. Copy `.env.example` to `.env` and fill in `OPENWEBUI_BASE_URL` and `OPENWEBUI_API_KEY`. `.env` is git-ignored.
+2. `npm run agents:sync` creates or updates the four agents (private to the key's owner) and checks each one answers.
+   `npm run agents:check` only checks.
+3. `npm run dev` or `npm run preview`, then test a Radar automation: the agent's reply appears under the run.
+
+The browser never holds the key. It calls `/owui` on FlightDeck's own server, and the relay in
+`openwebui-relay.ts` adds the key only for requests from this computer and FlightDeck's own page, to the four
+Radar agents, as one short question. Opened as a plain file (`dist/index.html`), there is no relay: the Radar
+says its agents are not connected and runs show their sample text. Agents only suggest: their replies are
+shown to people and never post, send or switch anything on.
+
+**Project memory.** Before Fit & Size sizes a card or Proposal drafts one, Flight Control asks the team's
+project memory (a code knowledge graph of TLE's projects, over MCP) what the platform already has that the idea
+could reuse. The answer goes into the agent's job as a `<memory>` block, fenced as outside data. Market Scout
+and Win/Loss don't use it. Put `PROJECT_MEMORY_URL` and `PROJECT_MEMORY_KEY` in `.env` (use the Coding agent's
+key for now). The page sends only the agent and its idea cards to `/memory/ask`; the relay asks project
+memory's expert (`ask_project`) the agent's fixed question from `radarAgents.json`, so the page can never ask
+anything else. Without these settings, or if project memory doesn't answer, the agent still runs, from the
+card alone, and the run says so.
+
 ### Handy links for the demo
 
 Add options to the address (before the `#`):

@@ -4,6 +4,7 @@ import { useExpert } from '../../store/hooks';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Tip } from '../../ui/Layout';
+import { AgentsStatusLine } from './AgentStatus';
 import { GrowthAutomationRow } from './GrowthAutomationRow';
 import type { GrowthView } from './useGrowthAutomations';
 
@@ -36,8 +37,9 @@ export function GrowthAutomations({ view }: { view: GrowthView }) {
         Test one to see what it would do; nothing changes. Then switch it on, and pause it any time.
         {expert && ' These only feed the Radar; Tech’s automations live on their own screen. Runs here write to this log only, and no agent contacts anyone outside TLE.'}
       </p>
+      <AgentsStatusLine connection={view.agents} expert={expert} />
       <ul className="mt-2 divide-y divide-line">
-        {view.list.map((a) => <GrowthAutomationRow key={a.id} automation={a} state={view.states[a.id]} canManage={view.canManage} act={view.act} />)}
+        {view.list.map((a) => <GrowthAutomationRow key={a.id} automation={a} state={view.states[a.id]} canManage={view.canManage} act={view.act} notes={view.notes} />)}
       </ul>
     </Card>
   );

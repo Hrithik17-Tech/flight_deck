@@ -21,6 +21,8 @@ import { useExpert } from '../../store/hooks';
 import { Badge, type Tone } from '../../ui/Badge';
 import { Button, type ButtonVariant } from '../../ui/Button';
 import { Tip } from '../../ui/Layout';
+import { AgentNoteLine } from './AgentStatus';
+import type { AgentNote } from './useRadarAgents';
 
 const STAGE_TONE: Record<GrowthStage, Tone> = { fresh: 'neutral', tested: 'warn', on: 'good', paused: 'neutral' };
 const RESULT: Record<AutomationRun['result'], { label: string; tone: Tone }> = {
@@ -59,12 +61,15 @@ function Act({ allowed, why, onClick, icon, variant = 'secondary', children }: A
   return allowed ? button : <Tip text={why ?? GROWTH_MANAGERS_TEXT}>{button}</Tip>;
 }
 
-function RunLine({ run }: { run: AutomationRun }) {
+function RunLine({ run, note }: { run: AutomationRun; note?: AgentNote }) {
   const r = RESULT[run.result];
   return (
     <li className="flex items-start gap-2 text-[12px] text-ink-2">
       <Badge tone={r.tone} className="shrink-0">{r.label}</Badge>
-      <span className="min-w-0 flex-1"><span className="text-muted">{fmtDayTime(run.at)} · </span>{run.text}</span>
+      <span className="min-w-0 flex-1">
+        <span className="text-muted">{fmtDayTime(run.at)} · </span>{run.text}
+        <AgentNoteLine note={note} />
+      </span>
     </li>
   );
 }
@@ -120,10 +125,12 @@ interface RowProps {
   state: GrowthState;
   canManage: boolean;
   act: (action: GrowthAction) => void;
+  /** What each run's agent in Open WebUI said, by run id. */
+  notes: Readonly<Record<string, AgentNote>>;
 }
 
 /** One Radar automation: when, who, what, how it acts; its stage; and its controls and last runs. */
-export function GrowthAutomationRow({ automation: a, state, canManage, act }: RowProps) {
+export function GrowthAutomationRow({ automation: a, state, canManage, act, notes }: RowProps) {
   const expert = useExpert();
   const stage = growthStage(state);
   const log = state.runs.slice(0, expert ? LOG_EXPERT : 1);
@@ -140,9 +147,14 @@ export function GrowthAutomationRow({ automation: a, state, canManage, act }: Ro
         <div className="mt-0.5 text-[12px] text-muted">
           {expert ? <ExpertMeta a={a} /> : `${GROWTH_MODE_LABEL[a.mode]} · tells ${growthTellsText(a)}`}
         </div>
-        {expert && log.length > 0 && <ul className="mt-2 space-y-1" aria-label="Recent runs">{log.map((run) => <RunLine key={run.id} run={run} />)}</ul>}
+        {expert && log.length > 0 && <ul className="mt-2 space-y-1" aria-label="Recent runs">{log.map((run) => <RunLine key={run.id} run={run} note={notes[run.id]} />)}</ul>}
         {expert && log.length === 0 && <p className="mt-1 text-[12px] text-muted">No runs yet. Start with a test.</p>}
-        {!expert && log.length > 0 && <p className="mt-1.5 text-[12.5px] text-ink-2"><span className="sr-only">Last run: </span>{log[0].text}</p>}
+        {!expert && log.length > 0 && (
+          <>
+            <p className="mt-1.5 text-[12.5px] text-ink-2"><span className="sr-only">Last run: </span>{log[0].text}</p>
+            <AgentNoteLine note={notes[log[0].id]} />
+          </>
+        )}
       </div>
       {expert ? (
         <div className="flex flex-col gap-2 lg:items-end">
