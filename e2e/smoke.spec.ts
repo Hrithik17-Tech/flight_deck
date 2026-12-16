@@ -349,6 +349,41 @@ test('signed out, FlightDeck asks you to sign in; a seat fills its username; a w
   expect(errors.filter((e) => !e.includes('status of 401'))).toEqual([]);
 });
 
+test('a signed-in person changes their own password from the seat menu', async ({ page }) => {
+  const sent: { currentPassword: string; newPassword: string }[] = [];
+  await page.route('**/api/auth/password', (r) => {
+    const body = r.request().postDataJSON() as { currentPassword: string; newPassword: string };
+    sent.push(body);
+    if (body.currentPassword !== 'Right-Pass-Word-1') return r.fulfill({ status: 403, json: { success: false, error: { code: 'wrong_current_password', message: 'Your current password is not right.' } } });
+    return r.fulfill(ok({ otherSessionsSignedOut: 1 }));
+  });
+  await open(page, '/', 'kabir');
+  await page.getByTestId('seat-button').click();
+  await page.getByRole('button', { name: 'Change password' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change your password' });
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByLabel('Current password').fill('Right-Pass-Word-1');
+  await dialog.getByLabel('New password', { exact: true }).fill('Admin@1234');
+  await dialog.getByLabel('New password again').fill('Admin@1234');
+  await dialog.getByRole('button', { name: 'Change password' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Use at least 12 characters.');
+  expect(sent).toHaveLength(0);
+
+  await dialog.getByLabel('Current password').fill('wrong-current-pass');
+  await dialog.getByLabel('New password', { exact: true }).fill('orange-kettle-river-42');
+  await dialog.getByLabel('New password again').fill('orange-kettle-river-42');
+  await dialog.getByRole('button', { name: 'Change password' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Your current password is not right.');
+  await expect(page.getByRole('heading', { name: /Welcome back, Kabir/ })).toBeVisible();
+
+  await dialog.getByLabel('Current password').fill('Right-Pass-Word-1');
+  await dialog.getByRole('button', { name: 'Change password' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Password changed')).toBeVisible();
+  expect(sent[sent.length - 1]).toEqual({ currentPassword: 'Right-Pass-Word-1', newPassword: 'orange-kettle-river-42' });
+});
+
 test('the super admin can sit in any seat from the top bar', async ({ page }) => {
   await open(page, '/', 'rohan', '', 'off', 'super');
   await page.getByTestId('seat-button').click();

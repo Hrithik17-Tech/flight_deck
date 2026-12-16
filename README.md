@@ -50,6 +50,10 @@ handed out by the super admin.
   "Super admin"). Everyone else gets "Only the super admin can open this", and the API refuses the Radar's calls
   to any other sign-in.
 - A sign-in lasts 12 hours. Sign out from the seat menu in the top bar.
+- Everyone can **change their own password** from the same menu (Change password): current password, then a
+  new one twice. It needs 12+ characters, must not contain the username and must not be an easy guess; the
+  form says why before sending, and the server checks again. Other devices are signed out; this one stays.
+  A forgotten password is reset by the super admin with `npm run user:password -- <username>` on the API.
 
 ### Deploy on Vercel
 

@@ -40,3 +40,11 @@ export async function fetchMe(fetchImpl?: Fetch): Promise<ApiResult<z.infer<type
 export async function logout(fetchImpl?: Fetch): Promise<void> {
   await apiCall('/api/auth/logout', { method: 'POST', timeoutMs: 10_000, ...(fetchImpl ? { fetchImpl } : {}) });
 }
+
+/** Change the signed-in account's own password. Other sessions are signed out; this one stays. */
+export async function changePassword(currentPassword: string, newPassword: string, fetchImpl?: Fetch): Promise<ApiResult<{ otherSessionsSignedOut: number }>> {
+  return checked(
+    await apiCall('/api/auth/password', { method: 'POST', body: { currentPassword, newPassword }, ...(fetchImpl ? { fetchImpl } : {}) }),
+    z.object({ otherSessionsSignedOut: z.number().int().min(0) }),
+  );
+}

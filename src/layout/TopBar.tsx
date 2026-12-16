@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, FastForward, LogOut, Menu, Moon, PanelLeftOpen, Pause, Play, RotateCcw, ShieldCheck, Sun, SunMoon, Trophy } from 'lucide-react';
+import { Check, ChevronDown, FastForward, KeyRound, LogOut, Menu, Moon, PanelLeftOpen, Pause, Play, RotateCcw, ShieldCheck, Sun, SunMoon, Trophy } from 'lucide-react';
+import { ChangePasswordDialog } from '../auth/ChangePasswordDialog';
 import { useAuth } from '../auth/useAuth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PLAYABLE } from '../data/people';
@@ -63,21 +64,29 @@ const GROUPS: { label: string; roles: string[] }[] = [
   { label: 'Platform & safety', roles: ['admin', 'security', 'cloud'] },
 ];
 
-/** Who is signed in, and the way out. */
-function AccountFooter({ onDone }: { onDone: () => void }) {
+/** Who is signed in, their password, and the way out. */
+function AccountFooter({ onDone, onChangePassword }: { onDone: () => void; onChangePassword: () => void }) {
   const user = useAuth((s) => s.user);
   const signOut = useAuth((s) => s.actions.signOut);
   const [leaving, setLeaving] = useState(false);
   if (!user) return null;
   return (
-    <div className="mx-2 mt-2 flex items-center gap-2 border-t border-line pt-2" data-testid="account-footer">
-      <span className="min-w-0 flex-1 text-[12.5px] leading-tight text-muted">
+    <div className="mx-2 mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-2" data-testid="account-footer">
+      <span className="w-full min-w-0 text-[12.5px] leading-tight text-muted">
         <span className="flex items-center gap-1 font-semibold text-ink">
           {user.superAdmin && <ShieldCheck size={13} className="shrink-0 text-accent" aria-hidden="true" />}
           {user.displayName}
         </span>
         <span className="block truncate">Signed in as {user.username}{user.superAdmin ? ' · super admin' : ''}</span>
       </span>
+      <button
+        type="button"
+        onClick={onChangePassword}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[12.5px] font-semibold text-ink-2 hover:bg-surface-2"
+      >
+        <KeyRound size={14} aria-hidden="true" />
+        Change password
+      </button>
       <button
         type="button"
         disabled={leaving}
@@ -99,6 +108,7 @@ export function PersonaSwitcher() {
   const { setPersona } = useActions();
   const canSwitch = useCanSwitchSeat();
   const [open, setOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const ref = useClickAway(open, () => setOpen(false));
   return (
     <div ref={ref} className="relative">
@@ -163,8 +173,15 @@ export function PersonaSwitcher() {
         <div className="mx-2 mt-1 rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-muted">
           Lane walls: {Object.values(LANES).slice(0, 4).map((l) => l.label).join(' · ')}. Only finished work crosses, through Flight Control.
         </div>
-        <AccountFooter onDone={() => setOpen(false)} />
+        <AccountFooter
+          onDone={() => setOpen(false)}
+          onChangePassword={() => {
+            setOpen(false);
+            setPasswordOpen(true);
+          }}
+        />
       </Popover>
+      <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </div>
   );
 }
