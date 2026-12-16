@@ -16,12 +16,13 @@ import { NotFoundPage } from './features/PageStub';
 import { NewRequestPage } from './features/requests/NewRequestPage';
 import { RequestDetailPage } from './features/requests/RequestDetailPage';
 import { RequestsPage } from './features/requests/RequestsPage';
-import { RadarPage } from './features/radar/RadarPage';
+import { LiveRadarPage } from './features/radar/live/LiveRadarPage';
+import { RadarUnderstandPage } from './features/radar/RadarUnderstandPage';
 import { RoadmapPage } from './features/roadmap/RoadmapPage';
 import { RulesPage } from './features/rules/RulesPage';
 import { ScoreboardPage } from './features/scoreboard/ScoreboardPage';
 import { WelcomePage } from './features/welcome/WelcomePage';
-import { OPPORTUNITY_RADAR_PATH } from './domain/screens';
+import { OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from './domain/screens';
 import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
 
@@ -53,7 +54,8 @@ export function App() {
             <Route path="/scoreboard" element={<ScoreboardPage />} />
             <Route path="/roadmap" element={<RoadmapPage />} />
             {/* Super admin only: ScreenGate closes it to every other account, and the API refuses its calls. */}
-            <Route path={OPPORTUNITY_RADAR_PATH} element={<RadarPage />} />
+            <Route path={OPPORTUNITY_RADAR_PATH} element={<LiveRadarPage />} />
+            <Route path={OPPORTUNITY_RADAR_UNDERSTAND_PATH} element={<RadarUnderstandPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </AppShell>

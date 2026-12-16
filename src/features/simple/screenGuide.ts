@@ -1,4 +1,4 @@
-import { normalizePath, OPPORTUNITY_RADAR_PATH } from '../../domain/screens';
+import { normalizePath, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../domain/screens';
 
 /**
  * Simple view: a short, plain guide at the top of every screen, for people who are not technical.
@@ -116,7 +116,13 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
   },
   {
     path: OPPORTUNITY_RADAR_PATH,
-    what: 'New work that grows TLE: inside, in our apps, and in the market outside.',
+    what: 'The live Radar: new work that grows TLE, with every card and agent answer saved.',
+    steps: ['Press a job on a card: Fit & Size sizes it, Proposal drafts, Win/Loss writes the lesson. Fit & Size and Proposal check the team’s project memory first.', 'Agents suggest; you set the score and pick from this month’s three best cards.', 'New here? “Understand this module” walks through it all on sample data.'],
+    words: [['Project memory', 'the team’s map of TLE’s code: it says what already exists, so a first version reuses it.'], ['Sample numbers', 'starter scores nobody has confirmed yet. Setting the score replaces them.'], ['Case file', 'everything agents and people did on one card.']],
+  },
+  {
+    path: OPPORTUNITY_RADAR_UNDERSTAND_PATH,
+    what: 'How the Opportunity Radar works, on sample data: nothing here is saved.',
     steps: ['The radar shows every idea as a dot: pick one to see it.', 'Board members pick from this month’s three best ideas, or park one for next month.', 'Agents watch and draft; people decide. Each pick is built in two weeks and tested for 30 days.'],
     words: [['Leak', 'people we already reach but lose, like a learner who never gets a reply.'], ['Gap', 'demand we can’t serve yet, like a program nobody offers.'], ['New business', 'a new customer or new money found outside, like a university or a tender.'], ['Threat', 'a move by others that could cost us learners.']],
   },

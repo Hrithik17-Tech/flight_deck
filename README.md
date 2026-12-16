@@ -65,6 +65,20 @@ redeploy, because the value is written into the page at build time. The API must
 in its `CORS_ORIGINS`; preview builds have their own addresses, so they can sign in only if those are listed
 too. Hash routing keeps every screen on the one `index.html`, so no rewrite rules are needed.
 
+### The live Opportunity Radar
+
+`#/opportunity-radar` is the live module. Its cards, outside signals, every agent run and each card's history
+are kept in Postgres by FlightDeck's API (`GET /api/radar/board` and friends), so they survive a reload and are
+the same for every super admin session. On each card you press the job that fits its stage: **Size it**
+(Fit & Size), **Draft a proposal** (Proposal), **Write the lesson** (Win/Loss) or **Check project memory**. The
+server builds the job from the database (the page only names the card and the job), saves the reply with the
+card, and shows it there and in the card's **case file** (Expert view also shows the exact job the agent got).
+Agents suggest; a person sets the score (which clears the starter *sample* numbers) and picks from the board.
+**Ask the Market Scout** reads the open outside signals; **Add a signal** stores a public news item with its link.
+
+**Understand this module** (`#/opportunity-radar/understand`) opens the walkthrough on sample data: the radar,
+the growth crew, Radar automations, the loop, how the score works and the scouts' rules. Nothing there is saved.
+
 ### Radar agents in Open WebUI
 
 The Opportunity Radar's AI steps are done by four agents in TLE's Open WebUI: Market Scout, Fit & Size,

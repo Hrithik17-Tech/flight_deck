@@ -1,10 +1,12 @@
-import { FlaskConical, Radar } from 'lucide-react';
+import { ArrowLeft, BookOpen, FlaskConical } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MARKET_SIGNALS } from '../../data/marketSignals';
 import { RADAR_SAMPLE_NOTE } from '../../data/opportunities';
 import type { OpportunityKind } from '../../domain/opportunity';
 import { layoutBlips, scopeInputs } from '../../domain/radarScope';
+import { OPPORTUNITY_RADAR_PATH } from '../../domain/screens';
 import { useMotionOn } from '../../store/hooks';
+import { LinkButton } from '../../ui/Button';
 import { Tabs } from '../../ui/Controls';
 import { PageHeader, Section } from '../../ui/Layout';
 import { BoardPanel } from './BoardPanel';
@@ -32,10 +34,12 @@ const FLASH_MS = 2500;
 const JUMP_TRIES = 5;
 
 /**
- * Opportunity Radar: Stage 0 "Discover". Super admin only: in the menu for the super admin alone,
- * closed to every other sign-in by ScreenGate, and its agent and memory calls refused by the API.
+ * "Understand this module": the Opportunity Radar walkthrough on sample data (Stage 0 "Discover").
+ * Every board move and automation here stays on this page; the live Radar, with cards and runs kept
+ * on the server, is at OPPORTUNITY_RADAR_PATH. Super admin only, like the live Radar: closed to every
+ * other sign-in by ScreenGate, and its agent and memory calls refused by the API.
  */
-export function RadarPage() {
+export function RadarUnderstandPage() {
   const view = useRadar();
   const growth = useGrowthAutomations(view.ideas);
   const [kind, setKind] = useState<OpportunityKind>('leak');
@@ -77,10 +81,15 @@ export function RadarPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Opportunity Radar"
-        icon={<Radar size={14} />}
-        title="New work that grows TLE"
-        lede="With the backlog cleared, the pipeline looks for what to build next: inside TLE, in every app, and in the market outside. Agents watch, score and draft. The monthly Opportunity Board decides."
+        eyebrow="Opportunity Radar · understand this module"
+        icon={<BookOpen size={14} />}
+        title="How the Opportunity Radar works"
+        lede="With the backlog cleared, the pipeline looks for what to build next: inside TLE, in every app, and in the market outside. Agents watch, score and draft. The monthly Opportunity Board decides. Try it here on sample data: nothing you do on this page is saved."
+        actions={
+          <LinkButton to={OPPORTUNITY_RADAR_PATH} variant="primary" icon={<ArrowLeft size={15} />} data-testid="radar-back-to-live">
+            Back to the live Radar
+          </LinkButton>
+        }
       >
         <p className="mt-4 inline-flex max-w-full items-start gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--warn)_45%,transparent)] bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] px-3 py-1.5 text-[13px] font-semibold text-warn-ink" data-testid="radar-sample-note">
           <FlaskConical size={13} className="mt-0.5 shrink-0" aria-hidden="true" />

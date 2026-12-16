@@ -7,6 +7,9 @@ interface Seen {
   memoryAsks: { agent: string; ideas: { title: string }[]; task?: string }[];
 }
 
+/** The Opportunity Radar's walkthrough on sample data ("Understand this module"). */
+const UNDERSTAND = '/opportunity-radar/understand';
+
 /** A stand-in sign-in token: e2e never talks to a real FlightDeck API. */
 const TOKEN = `fd_${'e'.repeat(43)}`;
 const ROLE_OF: Record<string, string> = {
@@ -94,6 +97,7 @@ const ROUTES: [string, string][] = [
   ['/scoreboard', 'rajiv'],
   ['/roadmap', 'rajiv'],
   ['/opportunity-radar', 'rohan'],
+  ['/opportunity-radar/understand', 'rohan'],
 ];
 
 test('every screen renders with a heading and no errors', async ({ page }) => {
@@ -119,18 +123,18 @@ test('only the super admin can open the Opportunity Radar, and only the super ad
 });
 
 test('on the Opportunity Radar only board seats can pick, and others are told why', async ({ page }) => {
-  await open(page, '/opportunity-radar', 'asha');
+  await open(page, UNDERSTAND, 'asha');
   await expect(page.getByTestId('radar-board-note')).toContainText('Only the board decides');
   await expect(page.getByRole('button', { name: 'Pick', exact: true }).first()).toBeDisabled();
 
-  await open(page, '/opportunity-radar', 'rajiv');
+  await open(page, UNDERSTAND, 'rajiv');
   await expect(page.getByTestId('radar-board-note')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pick', exact: true }).first().click();
   await expect(page.getByText('Nightly content QA: picked by the board')).toBeVisible();
 });
 
 test('the Opportunity Radar shows the market: a radar of dots, real outside signals, bets and threats', async ({ page }) => {
-  const errors = await open(page, '/opportunity-radar', 'rajiv', '&depth=expert');
+  const errors = await open(page, UNDERSTAND, 'rajiv', '&depth=expert');
   const scope = page.getByTestId('radar-scope');
   await expect(scope).toBeVisible();
   expect(await page.getByTestId('radar-blip').count()).toBeGreaterThan(15);
@@ -158,7 +162,7 @@ test('the Opportunity Radar shows the market: a radar of dots, real outside sign
 });
 
 test('in Simple view the Opportunity Radar stays calm: three outside signals first, each automation on one row', async ({ page }) => {
-  await open(page, '/opportunity-radar', 'rohan');
+  await open(page, UNDERSTAND, 'rohan');
   await expect(page.getByTestId('market-signal')).toHaveCount(3);
   await page.getByRole('button', { name: /^Show all \d+$/ }).click();
   expect(await page.getByTestId('market-signal').count()).toBeGreaterThan(3);
@@ -166,7 +170,7 @@ test('in Simple view the Opportunity Radar stays calm: three outside signals fir
 });
 
 test('Radar automations in Expert: a test first, then switch on and run; other seats only look', async ({ page }) => {
-  await open(page, '/opportunity-radar', 'rajiv', '&depth=expert');
+  await open(page, UNDERSTAND, 'rajiv', '&depth=expert');
   const row = page.getByTestId('growth-automation').filter({ hasText: 'When the board picks an idea' });
   await expect(row).toHaveAttribute('data-status', 'trial');
   await expect(row.getByRole('button', { name: 'Switch on' })).toBeDisabled();
@@ -186,7 +190,7 @@ test('Radar automations in Expert: a test first, then switch on and run; other s
   await row.getByRole('button', { name: 'Run now' }).click();
   await expect(row.getByRole('listitem').first()).toContainText('Nothing to do: the board has not picked anything new');
 
-  await open(page, '/opportunity-radar', 'asha', '&depth=expert');
+  await open(page, UNDERSTAND, 'asha', '&depth=expert');
   await expect(page.getByTestId('radar-automations-note')).toContainText('Only the board and the pipeline owner');
   await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Test', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Test all' })).toBeDisabled();
@@ -194,7 +198,7 @@ test('Radar automations in Expert: a test first, then switch on and run; other s
 
 test('Radar AI steps go to their agent in Open WebUI; Flight Control’s steps use no AI; the key stays off the browser', async ({ page }) => {
   const seen = await mockAgents(page);
-  await open(page, '/opportunity-radar', 'rajiv', '&depth=expert', 'mocked');
+  await open(page, UNDERSTAND, 'rajiv', '&depth=expert', 'mocked');
   await expect(page.getByTestId('radar-agents-status')).toContainText('AI steps are done by 4 agents in Open WebUI');
 
   const scout = page.getByTestId('growth-automation').filter({ hasText: 'Every day, 7 AM' });
@@ -213,7 +217,7 @@ test('Radar AI steps go to their agent in Open WebUI; Flight Control’s steps u
 
 test('Fit & Size checks the team’s project memory first; Market Scout does not', async ({ page }) => {
   const seen = await mockAgents(page);
-  await open(page, '/opportunity-radar', 'rajiv', '&depth=expert', 'mocked');
+  await open(page, UNDERSTAND, 'rajiv', '&depth=expert', 'mocked');
   await expect(page.getByTestId('radar-agents-status')).toContainText('AI steps are done by 4 agents in Open WebUI');
 
   const scout = page.getByTestId('growth-automation').filter({ hasText: 'Every day, 7 AM' });
@@ -235,7 +239,7 @@ test('Fit & Size checks the team’s project memory first; Market Scout does not
 });
 
 test('without Open WebUI the Radar says its agents are not connected, and runs keep their sample text', async ({ page }) => {
-  await open(page, '/opportunity-radar', 'rohan');
+  await open(page, UNDERSTAND, 'rohan');
   await expect(page.getByTestId('radar-agents-status')).toContainText('Agents not connected');
   const scout = page.getByTestId('growth-automation').filter({ hasText: 'Every day, 7 AM' });
   await scout.getByRole('button', { name: 'Test it' }).click();
@@ -244,7 +248,7 @@ test('without Open WebUI the Radar says its agents are not connected, and runs k
 });
 
 test('Radar automations in Simple: one button per row walks test, switch on, pause', async ({ page }) => {
-  await open(page, '/opportunity-radar', 'rohan');
+  await open(page, UNDERSTAND, 'rohan');
   const row = page.getByTestId('growth-automation').filter({ hasText: 'When the board picks an idea' });
   await expect(row.getByRole('button')).toHaveCount(1);
   await expect(row).toContainText('Not on yet');
@@ -263,9 +267,109 @@ test('Radar automations in Simple: one button per row walks test, switch on, pau
   await expect(page.getByRole('button', { name: 'Test all' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
 
-  await open(page, '/opportunity-radar', 'asha');
+  await open(page, UNDERSTAND, 'asha');
   await expect(page.getByTestId('radar-automations-note')).toContainText('Only the board and the pipeline owner');
   await expect(page.getByTestId('growth-automation').first().getByRole('button', { name: 'Test it' })).toBeDisabled();
+});
+
+// ---------------------------------------------------------------- the live Radar (cards and runs on the server)
+
+const liveIdea = (over: Record<string, unknown>) => ({
+  plain: '', parked: false, signals: [], watches: [], otherSources: [], extraEnrolmentsPerMonth: 0, hoursSavedPerMonth: 0, confidence: 'hunch', risk: 'medium',
+  buildPeopleDays: 0, runCostPerYear: 0, weeksToProof: 4, sample: false, version: 1, updatedAt: '2026-12-16T00:00:00.000Z', ...over,
+});
+const LIVE_IDEAS = [
+  liveIdea({ id: 'employer-desk', title: 'Same-day employer desk', plain: 'Answer an employer the same day.', kind: 'leak', scout: 'product', stage: 'scored', signals: ['Q7'], extraEnrolmentsPerMonth: 15, confidence: 'estimated', buildPeopleDays: 15, runCostPerYear: 120000, weeksToProof: 3, sample: true }),
+  liveIdea({ id: 'programs-from-chat', title: 'New programs from unmet chat demand', kind: 'gap', scout: 'product', stage: 'spotted', sample: true }),
+  liveIdea({ id: 'tender-desk', title: 'Tender desk', kind: 'bet', scout: 'market', stage: 'scored', watches: ['M4'], needsFinanceLine: 'Tender revenue', extraEnrolmentsPerMonth: 2, buildPeopleDays: 8, sample: true }),
+];
+const LIVE_SIGNAL = {
+  id: 'sidh-rfp', watch: 'M4', tone: 'opportunity', headline: 'Skill India Digital Hub RFP', means: 'A tender we could bid for.', sourceName: 'NSDC',
+  sourceUrl: 'https://nsdcindia.org/x', onLabel: '8 Jun 2026', publishedAt: '2026-06-07T18:30:00.000Z', ideaId: 'tender-desk', missed: false,
+};
+
+interface LiveSeen {
+  posts: { url: string; body: Record<string, unknown> }[];
+}
+
+/** Stand-in for FlightDeck's live Radar API: the board, the agents, project memory, runs, scores. */
+async function mockLiveRadar(page: Page): Promise<LiveSeen> {
+  const seen: LiveSeen = { posts: [] };
+  const record = (r: Parameters<Parameters<Page['route']>[1]>[0]) => {
+    seen.posts.push({ url: new URL(r.request().url()).pathname, body: (r.request().postDataJSON() ?? {}) as Record<string, unknown> });
+  };
+  await page.route('**/api/radar/board', (r) => r.fulfill(ok({ ideas: LIVE_IDEAS, signals: [LIVE_SIGNAL], runs: [] })));
+  await page.route('**/api/radar/agents', (r) => r.fulfill(ok({ ready: ['flightdeck-market-scout', 'flightdeck-fit-size', 'flightdeck-proposal', 'flightdeck-win-loss'], missing: [] })));
+  await page.route('**/api/radar/memory/status', (r) => r.fulfill(ok({ projects: [{ project: 'alumni', ok: true, current: true, commit: 'abc123' }] })));
+  await page.route('**/api/radar/ideas/*/run', (r) => {
+    record(r);
+    const id = new URL(r.request().url()).pathname.split('/')[4];
+    return r.fulfill(ok({ run: {
+      id: '101', ideaId: id, job: 'size', agent: 'flightdeck-fit-size', status: 'ok', reply: 'About 10 extra enrolments a month; reuse the jobs table.', task: `RADAR-${id}`,
+      memory: { used: true, text: '[alumni] Jobs table exists.', verdict: 'partial', confidence: 'unconfirmed', projects: [{ project: 'alumni' }], failed: [] },
+      durationMs: 8000, by: 'superadmin', at: new Date().toISOString(), prompt: 'REAL RUN.\nJob now: suggest the score inputs',
+    } }));
+  });
+  await page.route('**/api/radar/ideas/*/score', (r) => {
+    record(r);
+    const body = r.request().postDataJSON() as Record<string, unknown>;
+    const card = LIVE_IDEAS[0] as Record<string, unknown>;
+    return r.fulfill(ok({ idea: { ...card, ...body, sample: false, version: Number(body.version) + 1 } }));
+  });
+  await page.route('**/api/radar/scan', (r) => {
+    record(r);
+    return r.fulfill(ok({ run: { id: '102', ideaId: null, job: 'scan', agent: 'flightdeck-market-scout', status: 'ok', reply: 'The NSDC tender matters most: feed the tender desk.', at: new Date().toISOString() } }));
+  });
+  return seen;
+}
+
+test('the live Radar works on the server’s cards: Fit & Size checks project memory first, then a person sets the score', async ({ page }) => {
+  const seen = await mockLiveRadar(page);
+  const errors = await open(page, '/opportunity-radar', 'rajiv', '&depth=expert', 'mocked');
+  await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
+  const panel = page.getByTestId('agents-panel');
+  await expect(panel).toContainText('All 4 agents ready');
+  await expect(panel).toContainText('alumni: up to date');
+  await expect(page.getByTestId('radar-samples-left')).toContainText('2 cards still have the starter sample numbers');
+
+  const card = page.getByTestId('live-board').getByTestId('idea-card').filter({ hasText: 'Same-day employer desk' });
+  await card.getByRole('button', { name: 'Size it' }).click();
+  await expect(card.getByTestId('run-note')).toContainText('Fit & Size says: About 10 extra enrolments');
+  await expect(card.getByTestId('run-memory')).toContainText('Checked the team’s project memory first. Unconfirmed: a lead to check, not a fact.');
+  expect(seen.posts[0]).toEqual({ url: '/api/radar/ideas/employer-desk/run', body: { job: 'size' } });
+  await expect(page.getByTestId('activity-list')).toContainText('memory checked');
+
+  await card.getByRole('button', { name: 'Change the score' }).click();
+  const form = page.getByTestId('score-form');
+  await expect(form).toContainText('Fit & Size says');
+  await form.getByLabel('Extra enrolments a month').fill('10');
+  await form.getByRole('button', { name: 'Save the score' }).click();
+  await expect(form).toHaveCount(0);
+  expect(seen.posts[1]).toMatchObject({ url: '/api/radar/ideas/employer-desk/score', body: { extraEnrolmentsPerMonth: 10, version: 1 } });
+  await expect(page.getByTestId('radar-samples-left')).toContainText('1 card still has');
+
+  await page.getByTestId('radar-scan').click();
+  await expect(page.getByTestId('radar-last-scan')).toContainText('Market Scout says: The NSDC tender matters most');
+  expect(seen.posts[2]?.url).toBe('/api/radar/scan');
+  expect(errors).toEqual([]);
+});
+
+test('“Understand this module” opens the walkthrough on sample data, and leads back to the live Radar', async ({ page }) => {
+  await mockLiveRadar(page);
+  await open(page, '/opportunity-radar', 'rohan', '', 'mocked');
+  await page.getByTestId('radar-understand').first().click();
+  await expect(page.locator('main h1').first()).toHaveText('How the Opportunity Radar works');
+  await expect(page.getByTestId('radar-sample-note')).toBeVisible();
+  await page.getByTestId('radar-back-to-live').click();
+  await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
+  await expect(page.getByTestId('agents-panel')).toBeVisible();
+});
+
+test('without FlightDeck’s server the live Radar says why, and still offers the walkthrough', async ({ page }) => {
+  const errors = await open(page, '/opportunity-radar', 'rohan');
+  await expect(page.getByTestId('radar-load-failed')).toBeVisible();
+  await expect(page.getByTestId('radar-understand').first()).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('in-app navigation never leaves a blank page', async ({ page }) => {

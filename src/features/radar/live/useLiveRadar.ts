@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { MarketSignal } from '../../../domain/market';
+import { boardTop, rankIdeas, STAGE_LABEL, type OpportunityStage, type RankedOpportunity, type ScoreInputs } from '../../../domain/opportunity';
+import type { ApiResult } from '../../../integrations/api';
+import {
+  addSignal as addSignalApi,
+  createIdea as createIdeaApi,
+  loadBoard,
+  moveIdea,
+  parkIdea,
+  runJob,
+  runScan,
+  scoreIdea,
+  type IdeaJob,
+  type LiveIdea,
+  type LiveRun,
+  type NewIdeaInput,
+  type NewSignalInput,
+} from '../../../integrations/radarApi';
+import { useActions } from '../../../store/hooks';
+import { RADAR_RATES } from '../rates';
+import { agentName, JOB_INFO, prependRun, replaceIdea } from './liveRadar';
+
+export type LoadState = { status: 'loading' } | { status: 'ready' } | { status: 'failed'; reason: string };
+
+export const SCAN_KEY = '#scan';
+const CREATE_KEY = '#create';
+const SIGNAL_KEY = '#signal';
+
+export interface LiveRadar {
+  load: LoadState;
+  ideas: readonly LiveIdea[];
+  signals: readonly MarketSignal[];
+  runs: readonly LiveRun[];
+  ranked: RankedOpportunity[];
+  board: LiveIdea[];
+  /** Card ids (and SCAN_KEY) with a call still out. */
+  busy: ReadonlySet<string>;
+  reload: () => void;
+  move: (idea: LiveIdea, to: OpportunityStage) => void;
+  park: (idea: LiveIdea, parked: boolean) => void;
+  score: (idea: LiveIdea, score: ScoreInputs) => Promise<boolean>;
+  create: (input: NewIdeaInput) => Promise<LiveIdea | null>;
+  run: (idea: LiveIdea, job: IdeaJob) => void;
+  scan: () => void;
+  addSignal: (input: NewSignalInput) => Promise<boolean>;
+}
+
+/**
+ * The live Radar: cards, signals and agent runs from FlightDeck's server. Every change is a server
+ * call; the page shows the server's answer, never a guess. A card changed elsewhere (409 stale)
+ * reloads the board so nothing is overwritten.
+ */
+export function useLiveRadar(): LiveRadar {
+  const { toast } = useActions();
+  const [load, setLoad] = useState<LoadState>({ status: 'loading' });
+  const [ideas, setIdeas] = useState<readonly LiveIdea[]>([]);
+  const [signals, setSignals] = useState<readonly MarketSignal[]>([]);
+  const [runs, setRuns] = useState<readonly LiveRun[]>([]);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const alive = useRef(true);
+  const loadSeq = useRef(0);
+
+  const reload = useCallback(() => {
+    const seq = ++loadSeq.current;
+    setLoad((l) => (l.status === 'ready' ? l : { status: 'loading' }));
+    void loadBoard().then((r) => {
+      if (!alive.current || seq !== loadSeq.current) return;
+      if (!r.ok) {
+        setLoad({ status: 'failed', reason: r.message });
+        return;
+      }
+      setIdeas(r.data.ideas);
+      setSignals(r.data.signals);
+      setRuns(r.data.runs);
+      setLoad({ status: 'ready' });
+    });
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    reload();
+    return () => {
+      alive.current = false;
+    };
+  }, [reload]);
+
+  /** Kept in a ref too, so two quick clicks see the first claim at once. */
+  const busyRef = useRef<ReadonlySet<string>>(new Set());
+  const setBusyKeys = useCallback((next: ReadonlySet<string>) => {
+    busyRef.current = next;
+    setBusy(next);
+  }, []);
+
+  /** One call per key at a time; the key is freed whatever happens. */
+  const withBusy = useCallback(
+    async <T,>(key: string, fn: () => Promise<T>): Promise<T | undefined> => {
+      if (busyRef.current.has(key)) return undefined;
+      setBusyKeys(new Set([...busyRef.current, key]));
+      try {
+        return await fn();
+      } finally {
+        setBusyKeys(new Set([...busyRef.current].filter((k) => k !== key)));
+      }
+    },
+    [setBusyKeys],
+  );
+
+  const refused = useCallback(
+    (title: string, r: Extract<ApiResult<unknown>, { ok: false }>) => {
+      toast({ tone: 'warn', title, body: r.message });
+      if (r.code === 'stale') reload();
+    },
+    [toast, reload],
+  );
+
+  const applyIdea = useCallback(
+    async (idea: LiveIdea, call: () => Promise<ApiResult<LiveIdea>>, done: (next: LiveIdea) => void, failTitle: string): Promise<boolean> => {
+      const r = await withBusy(idea.id, call);
+      if (!alive.current) return false;
+      if (!r) {
+        toast({ tone: 'info', title: 'Still working on this card', body: 'Wait for the agent to finish, then try again.' });
+        return false;
+      }
+      if (!r.ok) {
+        refused(failTitle, r);
+        return false;
+      }
+      setIdeas((list) => replaceIdea(list, r.data));
+      done(r.data);
+      return true;
+    },
+    [withBusy, refused, toast],
+  );
+
+  const move = useCallback(
+    (idea: LiveIdea, to: OpportunityStage) => {
+      void applyIdea(idea, () => moveIdea(idea, to), (n) => toast({ tone: 'good', title: `${n.title}: ${STAGE_LABEL[to].toLowerCase()}`, body: to === 'board_pick' ? 'Saved. Next: file it as a FlightDeck request, so every gate applies.' : 'Saved.' }), 'Not moved');
+    },
+    [applyIdea, toast],
+  );
+
+  const park = useCallback(
+    (idea: LiveIdea, parked: boolean) => {
+      void applyIdea(idea, () => parkIdea(idea, parked), (n) => toast({ tone: 'info', title: parked ? `${n.title}: parked for next month` : `${n.title}: back on the list` }), 'Not changed');
+    },
+    [applyIdea, toast],
+  );
+
+  const score = useCallback(
+    (idea: LiveIdea, s: ScoreInputs) => applyIdea(idea, () => scoreIdea(idea, s), (n) => toast({ tone: 'good', title: `${n.title}: score saved`, body: 'Your numbers replace the sample. The board ranks it with them now.' }), 'Score not saved'),
+    [applyIdea, toast],
+  );
+
+  const create = useCallback(
+    async (input: NewIdeaInput): Promise<LiveIdea | null> => {
+      const r = await withBusy(CREATE_KEY, () => createIdeaApi(input));
+      if (!r || !alive.current) return null;
+      if (!r.ok) {
+        toast({ tone: 'warn', title: 'Card not added', body: r.message });
+        return null;
+      }
+      setIdeas((list) => replaceIdea(list, r.data));
+      toast({ tone: 'good', title: `${r.data.title}: added as spotted`, body: 'Size it with Fit & Size, then set its score.' });
+      return r.data;
+    },
+    [toast, withBusy],
+  );
+
+  const keepRun = useCallback(
+    (r: ApiResult<LiveRun> | undefined, what: string) => {
+      if (!r || !alive.current) return;
+      if (!r.ok) {
+        refused(`${what}: not run`, r);
+        return;
+      }
+      setRuns((list) => prependRun(list, r.data));
+      const who = agentName(r.data.agent);
+      if (r.data.status === 'ok') toast({ tone: 'good', title: `${who} answered`, body: 'Saved with the card. A person decides what to do with it.' });
+      else toast({ tone: 'warn', title: `${who} didn’t answer`, body: r.data.error });
+    },
+    [refused, toast],
+  );
+
+  const run = useCallback(
+    (idea: LiveIdea, job: IdeaJob) => {
+      void withBusy(idea.id, () => runJob(idea.id, job)).then((r) => keepRun(r, JOB_INFO[job].label));
+    },
+    [withBusy, keepRun],
+  );
+
+  const scan = useCallback(() => {
+    void withBusy(SCAN_KEY, runScan).then((r) => keepRun(r, JOB_INFO.scan.label));
+  }, [withBusy, keepRun]);
+
+  const addSignal = useCallback(
+    async (input: NewSignalInput): Promise<boolean> => {
+      const r = await withBusy(SIGNAL_KEY, () => addSignalApi(input));
+      if (!r || !alive.current) return false;
+      if (!r.ok) {
+        toast({ tone: 'warn', title: 'Signal not added', body: r.message });
+        return false;
+      }
+      setSignals((list) => [r.data, ...list.filter((s) => s.id !== r.data.id)].sort((a, b) => b.at - a.at));
+      toast({ tone: 'good', title: 'Signal added', body: 'Ask the Market Scout to read it with the others.' });
+      return true;
+    },
+    [toast, withBusy],
+  );
+
+  const ranked = useMemo(() => rankIdeas(ideas, RADAR_RATES), [ideas]);
+  const board = useMemo(() => boardTop(ideas, RADAR_RATES) as LiveIdea[], [ideas]);
+
+  return { load, ideas, signals, runs, ranked, board, busy, reload, move, park, score, create, run, scan, addSignal };
+}

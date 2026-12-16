@@ -21,6 +21,8 @@ interface IdeaCardProps {
   anchorId?: string;
   /** Briefly ringed after a jump. */
   highlight?: boolean;
+  /** Shown under the facts, above the actions: the live Radar puts its sample note and agent replies here. */
+  children?: ReactNode;
 }
 
 function Facts({ item }: { item: RankedOpportunity }) {
@@ -58,7 +60,7 @@ function Sources({ item }: { item: RankedOpportunity }) {
 }
 
 /** One idea. Simple view: what it is, the expected (or protected) rupees and weeks to proof. Expert view adds the score sheet. */
-export function IdeaCard({ item, actions, place, anchorId, highlight }: IdeaCardProps) {
+export function IdeaCard({ item, actions, place, anchorId, highlight, children }: IdeaCardProps) {
   const expert = useExpert();
   const { idea } = item;
   const spotted = idea.stage === 'spotted';
@@ -85,6 +87,7 @@ export function IdeaCard({ item, actions, place, anchorId, highlight }: IdeaCard
       {idea.windowCloses !== undefined && <div className="mt-2"><WindowChip closes={idea.windowCloses} /></div>}
       {expert && <Sources item={item} />}
       {expert && !spotted && <Facts item={item} />}
+      {children}
       {actions && <div className="mt-auto flex flex-wrap gap-2 pt-4">{actions}</div>}
     </Card>
   );
