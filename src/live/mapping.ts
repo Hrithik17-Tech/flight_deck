@@ -20,6 +20,8 @@ const STAGE_TO_STEP: Record<string, number> = {
   // TDRF_CREATED: requests POA recorded before the TDRF agent was removed
   PLANNED: 6, TDRF_CREATED: 6, ARCH_DRAFTED: 6, ARCH_APPROVED: 7, JIRA_CREATED: 8, BRANCHED: 9, CODED: 10,
   REWORK: 9, TESTED: 11, DELIVERED: 12,
+  // DEPLOYED: an optional hosting agent put the merged work live (POA completes the request then)
+  DEPLOYED: 12,
 };
 
 /** Where a request is in the team pipeline, 0–12. */
@@ -91,6 +93,7 @@ export const TEAM_AGENTS: { id: string; name: string; does: string; steps: numbe
   { id: 'coding', name: 'Coding agent', does: 'Writes and checks the code', steps: [9] },
   { id: 'testing', name: 'Testing agent', does: 'Tests the change', steps: [10] },
   { id: 'handoff', name: 'Handoff agent', does: 'Opens the pull request; delivered when a person merges it', steps: [11] },
+  { id: 'hosting', name: 'Hosting agent', does: 'Optional: puts the merged work live on Vercel and checks the live site', steps: [12] },
 ];
 
 export type AgentState = 'done' | 'working' | 'waiting' | 'problem' | 'later';
@@ -110,6 +113,7 @@ export function agentState(agentId: string, idx: number, flow?: Partial<Pick<Poa
 const NEXT_OWNER: Record<string, string> = {
   PLANNED: 'architecture', TDRF_CREATED: 'architecture', ARCH_DRAFTED: 'architecture', ARCH_APPROVED: 'jira',
   JIRA_CREATED: 'git', BRANCHED: 'coding', REWORK: 'coding', CODED: 'testing', TESTED: 'handoff',
+  DELIVERED: 'hosting',          // only while POA waits for an optional hosting agent; COMPLETED otherwise
 };
 
 const PERSON_WAITS: Record<string, string> = {
