@@ -77,6 +77,12 @@ It starts empty: only real cards and signals go here (**New idea**, **Add a sign
 person sets the score and picks from the board.
 **Ask the Market Scout** reads the open outside signals; **Add a signal** stores a public news item with its link.
 
+In **Simple** view the live Radar is deliberately calm: one **Autopilot** card (Turn on autopilot tests and
+switches on all three automations in one press; Run now runs them in order), then three short lists that each ask
+one thing: *New ideas to check* (Size it, Set the score, or Not for us), *Best ideas to build* (Pick it or Later)
+and *Being built* (the next step). Agents, signals, the radar picture, every run and each automation's details
+are in **Expert** view.
+
 **Radar automations** let agents find signals and build cards on their own. *Find outside signals in the news*:
 the News Scout (a sixth Open WebUI agent) reads public news for the nine outside watches each morning and saves
 the stories that matter as outside signals (badge "Found by the News Scout"); **Find news now** sits next to the

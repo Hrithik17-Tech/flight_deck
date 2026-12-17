@@ -5,7 +5,7 @@ import type { AutomationId } from '../../../integrations/radarApi';
 import type { OpportunityKind } from '../../../domain/opportunity';
 import { layoutBlips, scopeInputs } from '../../../domain/radarScope';
 import type { LiveIdea } from '../../../integrations/radarApi';
-import { useMotionOn } from '../../../store/hooks';
+import { useExpert, useMotionOn } from '../../../store/hooks';
 import { Button, LinkButton } from '../../../ui/Button';
 import { ScrollLink } from '../../../ui/ScrollLink';
 import { Tabs } from '../../../ui/Controls';
@@ -25,6 +25,7 @@ import { JOB_INFO, latestRunByIdea, latestSizing } from './liveRadar';
 import { NewIdeaModal } from './NewIdeaModal';
 import { RunNote } from './RunNote';
 import { ScoreModal } from './ScoreModal';
+import { SimpleRadar } from './SimpleRadar';
 import { autoKey, SCAN_KEY, useLiveRadar } from './useLiveRadar';
 
 const KINDS: readonly OpportunityKind[] = ['leak', 'gap', 'bet', 'threat'];
@@ -110,6 +111,7 @@ function useJumpToCard(ideas: readonly LiveIdea[], setKind: (k: OpportunityKind)
  */
 export function LiveRadarPage() {
   const radar = useLiveRadar();
+  const expert = useExpert();
   const [kind, setKind] = useState<OpportunityKind>('leak');
   const [scoringId, setScoringId] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string | null>(null);
@@ -137,22 +139,26 @@ export function LiveRadarPage() {
 
   const header = (
     <PageHeader
-      eyebrow="Opportunity Radar · live"
+      eyebrow="Opportunity Radar"
       icon={<Radar size={14} />}
       title="New work that grows TLE"
-      lede="Cards, outside signals and every agent run are saved on FlightDeck’s server. Agents work when you press a job on a card. Fit & Size and Proposal check the team’s project memory first. Agents suggest, people decide."
+      lede={
+        expert
+          ? 'Cards, outside signals and every agent run are saved on FlightDeck’s server. Fit & Size and Proposal check the team’s project memory first. Agents suggest, people decide.'
+          : 'Agents look for opportunities in the news and in TLE’s own apps, and turn them into ideas. You decide which are worth building.'
+      }
       actions={
         <>
-          <UnderstandButton />
           <LinkButton to={OPPORTUNITY_RADAR_CONTEXT_PATH} icon={<BookMarked size={15} />} data-testid="radar-context-link">
-            Business context
+            {expert ? 'Business context' : 'Teach the agents'}
           </LinkButton>
-          {radar.load.status === 'ready' && <Button variant="primary" icon={<Plus size={15} />} onClick={() => setAddingIdea(true)}>New idea</Button>}
-          <Button variant="ghost" icon={<RefreshCw size={15} />} onClick={radar.reload} aria-label="Reload the board">Reload</Button>
+          <UnderstandButton />
+          {radar.load.status === 'ready' && <Button variant="primary" icon={<Plus size={15} />} onClick={() => setAddingIdea(true)}>{expert ? 'New idea' : 'Add an idea'}</Button>}
+          {expert && <Button variant="ghost" icon={<RefreshCw size={15} />} onClick={radar.reload} aria-label="Reload the board">Reload</Button>}
         </>
       }
     >
-      {radar.load.status === 'ready' && (
+      {radar.load.status === 'ready' && expert && (
         <nav aria-label="On this page" className="mt-4 flex flex-wrap gap-2" data-testid="radar-jumps">
           {JUMPS.map((j) => (
             <ScrollLink key={j.id} targetId={j.id} className="rounded-full border border-line-2 bg-surface px-3 py-1 text-[12.5px] font-semibold text-ink-2 hover:border-accent hover:text-ink">
@@ -161,7 +167,7 @@ export function LiveRadarPage() {
           ))}
         </nav>
       )}
-      {radar.load.status === 'ready' && samples > 0 && (
+      {radar.load.status === 'ready' && expert && samples > 0 && (
         <p className="mt-4 text-[13px] text-muted" data-testid="radar-samples-left">
           {samples} {samples === 1 ? 'card still has' : 'cards still have'} sample numbers. Size each with Fit & Size, then set its score.
         </p>
@@ -183,6 +189,26 @@ export function LiveRadarPage() {
             action={<div className="flex flex-wrap justify-center gap-2"><Button variant="primary" icon={<RefreshCw size={15} />} onClick={radar.reload}>Try again</Button><UnderstandButton /></div>}
           />
         )}
+      </div>
+    );
+  }
+
+  const modals = (
+    <>
+      <ScoreModal idea={scoring} {...(sizing ? { sizing } : {})} onClose={() => setScoringId(null)} onSave={radar.score} />
+      <DeleteCardModal idea={deleting} onClose={() => setDeleteId(null)} onDelete={radar.remove} />
+      <CaseFileDrawer idea={caseIdea} {...(caseIdea && latest.get(caseIdea.id) ? { latestRunId: latest.get(caseIdea.id)?.id } : {})} onClose={() => setCaseId(null)} />
+      <NewIdeaModal open={addingIdea} onClose={() => setAddingIdea(false)} onCreate={radar.create} />
+      <AddSignalModal open={addingSignal} ideas={radar.ideas} onClose={() => setAddingSignal(false)} onAdd={radar.addSignal} />
+    </>
+  );
+
+  if (!expert) {
+    return (
+      <div>
+        {header}
+        <SimpleRadar radar={radar} openScore={(i) => setScoringId(i.id)} openDelete={(i) => setDeleteId(i.id)} />
+        {modals}
       </div>
     );
   }
@@ -278,11 +304,7 @@ export function LiveRadarPage() {
         <ActivityList runs={radar.runs} ideas={radar.ideas} />
       </Section>
 
-      <ScoreModal idea={scoring} {...(sizing ? { sizing } : {})} onClose={() => setScoringId(null)} onSave={radar.score} />
-      <DeleteCardModal idea={deleting} onClose={() => setDeleteId(null)} onDelete={radar.remove} />
-      <CaseFileDrawer idea={caseIdea} {...(caseIdea && latest.get(caseIdea.id) ? { latestRunId: latest.get(caseIdea.id)?.id } : {})} onClose={() => setCaseId(null)} />
-      <NewIdeaModal open={addingIdea} onClose={() => setAddingIdea(false)} onCreate={radar.create} />
-      <AddSignalModal open={addingSignal} ideas={radar.ideas} onClose={() => setAddingSignal(false)} onAdd={radar.addSignal} />
+      {modals}
     </div>
   );
 }

@@ -116,9 +116,9 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
   },
   {
     path: OPPORTUNITY_RADAR_PATH,
-    what: 'The live Radar: new work that grows TLE, with every card and agent answer saved.',
-    steps: ['Press a job on a card: Fit & Size sizes it, Proposal drafts, Win/Loss writes the lesson. Fit & Size and Proposal check the team’s project memory first.', 'Agents suggest; you set the score and pick from this month’s three best cards.', 'New here? “Understand this module” walks through it all on sample data.'],
-    words: [['Project memory', 'the team’s map of TLE’s code: it says what already exists, so a first version reuses it.'], ['Sample numbers', 'starter scores nobody has confirmed yet. Setting the score replaces them.'], ['Case file', 'everything agents and people did on one card.']],
+    what: 'Agents find new work for TLE; you decide what is worth building.',
+    steps: ['Turn on autopilot: each morning the agents read the news and TLE’s own apps for ideas.', 'Check the new ideas: size the good ones, drop the rest.', 'Pick from the best ideas to build them.'],
+    words: [['Autopilot', 'the agents looking for new work on their own, every morning.'], ['Size it', 'an agent estimates what an idea is worth; you set the final score.']],
   },
   {
     path: OPPORTUNITY_RADAR_CONTEXT_PATH,
