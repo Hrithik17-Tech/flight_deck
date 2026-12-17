@@ -77,7 +77,10 @@ It starts empty: only real cards and signals go here (**New idea**, **Add a sign
 person sets the score and picks from the board.
 **Ask the Market Scout** reads the open outside signals; **Add a signal** stores a public news item with its link.
 
-**Radar automations** let agents build cards on their own. *Build cards from outside signals*: the Card Builder
+**Radar automations** let agents find signals and build cards on their own. *Find outside signals in the news*:
+the News Scout (a sixth Open WebUI agent) reads public news for the nine outside watches each morning and saves
+the stories that matter as outside signals (badge "Found by the News Scout"); **Find news now** sits next to the
+signals. *Build cards from outside signals*: the Card Builder
 (a fifth Open WebUI agent, JSON answers only) turns signals no card uses yet into spotted cards, each naming
 its signals. *Build cards from inside TLE*: Flight Control asks project memory where TLE's own apps are
 half-built or slow, then the Card Builder turns that into cards. Test one (builds nothing), then **Switch on**

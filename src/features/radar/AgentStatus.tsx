@@ -54,8 +54,9 @@ const nameOf = (id: string): string => {
   return agent ? shortAgentName(agent) : id;
 };
 
-/** The walkthrough's crew: the live Radar's Card Builder is not part of it. */
-const CREW_AGENTS = RADAR_AGENTS.filter((a) => a.crewId !== 'card-builder');
+/** The walkthrough's crew: the live Radar's Card Builder and News Scout are not part of it. */
+const LIVE_ONLY = ['card-builder', 'news-scout'];
+const CREW_AGENTS = RADAR_AGENTS.filter((a) => !LIVE_ONLY.includes(a.crewId));
 const isCrew = (id: string): boolean => CREW_AGENTS.some((a) => a.id === id);
 
 /** One line: are the walkthrough crew's agents connected in Open WebUI? Expert adds which model each runs on. */

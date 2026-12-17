@@ -1,6 +1,7 @@
 import { BookMarked, BookOpen, Bot, Loader2, Newspaper, Plus, Radar, RefreshCw, Telescope } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../../domain/screens';
+import type { AutomationId } from '../../../integrations/radarApi';
 import type { OpportunityKind } from '../../../domain/opportunity';
 import { layoutBlips, scopeInputs } from '../../../domain/radarScope';
 import type { LiveIdea } from '../../../integrations/radarApi';
@@ -49,23 +50,23 @@ function UnderstandButton() {
 }
 
 /**
- * Next to the signals: run the outside card-building automation from here. Untested, it runs a test
- * (builds nothing, shows what it would build); tested, it builds the cards now. Same rules and daily caps.
+ * Next to the signals: run an automation from here. Untested, it runs a test (saves or builds nothing,
+ * shows what it would); tested, it runs for real. Same rules and daily caps as the automations panel.
  */
-function BuildFromSignals({ radar }: { radar: ReturnType<typeof useLiveRadar> }) {
-  const outside = radar.automations?.automations.find((a) => a.id === 'outside_cards');
-  const busy = radar.busy.has(autoKey('outside_cards'));
-  const tested = outside?.testedAt !== undefined;
+function AutomationButton({ radar, id, test, run, testId, primary, icon }: { radar: ReturnType<typeof useLiveRadar>; id: AutomationId; test: string; run: string; testId: string; primary?: boolean; icon: ReactNode }) {
+  const auto = radar.automations?.automations.find((a) => a.id === id);
+  const busy = radar.busy.has(autoKey(id));
+  const tested = auto?.testedAt !== undefined;
   return (
     <Button
       size="sm"
-      variant="primary"
-      icon={busy ? <Loader2 size={14} className="animate-spin" /> : <Bot size={14} />}
-      disabled={!outside || busy || (tested && outside.realRunsToday >= outside.maxRealRunsPerDay)}
-      onClick={() => radar.pressAutomation('outside_cards', !tested)}
-      data-testid="radar-build-from-signals"
+      variant={primary ? 'primary' : 'secondary'}
+      icon={busy ? <Loader2 size={14} className="animate-spin" /> : icon}
+      disabled={!auto || busy || (tested && auto.realRunsToday >= auto.maxRealRunsPerDay)}
+      onClick={() => radar.pressAutomation(id, !tested)}
+      data-testid={testId}
     >
-      {tested ? 'Turn new signals into cards' : 'Test: turn signals into cards'}
+      {tested ? run : test}
     </Button>
   );
 }
@@ -248,11 +249,12 @@ export function LiveRadarPage() {
       <Section
         id="radar-live-signals"
         title="Outside signals"
-        subtitle="Public news the agents read. Add one with its link. The Card Builder turns new signals into cards; the Market Scout says which matter most."
+        subtitle="Public news the agents read. The News Scout finds them in the news each morning (or now, with Find news); you can add one by hand too. The Card Builder turns new signals into cards."
         actions={
           <>
-            <Button size="sm" icon={<Newspaper size={14} />} onClick={() => setAddingSignal(true)}>Add a signal</Button>
-            <BuildFromSignals radar={radar} />
+            <Button size="sm" icon={<Plus size={14} />} onClick={() => setAddingSignal(true)}>Add a signal</Button>
+            <AutomationButton radar={radar} id="news_signals" test="Test: find news" run="Find news now" testId="radar-find-news" icon={<Newspaper size={14} />} />
+            <AutomationButton radar={radar} id="outside_cards" test="Test: turn signals into cards" run="Turn new signals into cards" testId="radar-build-from-signals" primary icon={<Bot size={14} />} />
             <Button size="sm" icon={scanning ? <Loader2 size={14} className="animate-spin" /> : <Telescope size={14} />} disabled={scanning || openSignals === 0} title={openSignals === 0 ? 'Add a signal first: the scout reads only what is saved here.' : undefined} onClick={radar.scan} data-testid="radar-scan">
               {JOB_INFO.scan.label}
             </Button>
@@ -264,7 +266,7 @@ export function LiveRadarPage() {
           <EmptyState
             icon={<Newspaper size={22} />}
             title="No outside signals yet"
-            body={<span data-testid="radar-no-signals">Add a public news item with its link: a UGC notice, a tender, a competitor’s launch. Then ask the Market Scout which matter.</span>}
+            body={<span data-testid="radar-no-signals">Press Find news to let the News Scout read today’s public news for TLE (it runs each morning once switched on), or add a news item by hand with its link.</span>}
             action={<Button icon={<Newspaper size={15} />} onClick={() => setAddingSignal(true)}>Add a signal</Button>}
           />
         ) : (

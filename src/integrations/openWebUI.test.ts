@@ -14,7 +14,7 @@ describe('which Radar crew members are AI agents in Open WebUI', () => {
     expect(agentForCrew('win-loss')?.id).toBe('flightdeck-win-loss');
     expect(agentForCrew('card-builder')?.id).toBe('flightdeck-card-builder');
     expect(agentForCrew('fc')).toBeUndefined();
-    expect(RADAR_AGENTS).toHaveLength(5);
+    expect(RADAR_AGENTS).toHaveLength(6);
   });
 
   it('gives each a short name for the screen', () => {
@@ -71,7 +71,7 @@ describe('asking an agent', () => {
 describe('checking the agents are there', () => {
   it('lists which Radar agents Open WebUI has, and which are missing', async () => {
     const r = await checkAgents({ fetchImpl: async () => ok({ ready: ['flightdeck-market-scout', 'flightdeck-fit-size', 'gpt-4.1'], missing: [] }) });
-    expect(r).toEqual({ ok: true, ready: ['flightdeck-market-scout', 'flightdeck-fit-size'], missing: ['flightdeck-proposal', 'flightdeck-win-loss', 'flightdeck-card-builder'] });
+    expect(r).toEqual({ ok: true, ready: ['flightdeck-market-scout', 'flightdeck-fit-size'], missing: ['flightdeck-proposal', 'flightdeck-win-loss', 'flightdeck-card-builder', 'flightdeck-news-scout'] });
   });
 
   it('reports not connected when the API is not there', async () => {

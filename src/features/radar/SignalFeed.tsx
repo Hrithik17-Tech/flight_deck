@@ -35,6 +35,7 @@ function SignalCard({ signal, idea, onOpen }: { signal: MarketSignal; idea: Oppo
         <Badge tone={t.tone}>{t.label}</Badge>
         <Badge tone="memory">{signal.watch} · {WATCHES[signal.watch].name}</Badge>
         {signal.missed && <Badge tone="warn" icon={<History size={12} />}>Closed before we watched</Badge>}
+        {signal.foundBy && <Badge tone="accent">Found by the {signal.foundBy}</Badge>}
       </div>
       <div className="mt-2 text-[12px] text-muted">{signal.on}</div>
       <h3 className="mt-0.5 text-[14.5px] font-bold leading-snug text-ink">{signal.headline}</h3>

@@ -70,6 +70,8 @@ export interface MarketSignal {
   ideaId?: string;
   /** It closed before anyone was watching: a lesson, not a lead. */
   missed?: boolean;
+  /** Set when an agent found it in the news (live Radar), eg "News Scout". */
+  foundBy?: string;
 }
 
 export function sectorOf(o: Opportunity): RadarSector {

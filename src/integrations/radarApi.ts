@@ -17,14 +17,16 @@ export interface LiveIdea extends Opportunity {
   origin: 'person' | 'agent';
 }
 
-export type RunJob = 'memory' | 'size' | 'propose' | 'lesson' | 'scan' | 'build_outside' | 'build_inside';
+export type RunJob = 'memory' | 'size' | 'propose' | 'lesson' | 'scan' | 'build_outside' | 'build_inside' | 'find_signals';
 export type IdeaJob = 'memory' | 'size' | 'propose' | 'lesson';
-export type AutomationId = 'outside_cards' | 'inside_cards';
+export type AutomationId = 'news_signals' | 'outside_cards' | 'inside_cards';
 
 /** What a card-building run made (or, for a test, would make) and what it skipped. */
 export interface RunResult {
   cards: { id?: string; title: string; kind: string }[];
   skipped: { title: string; reason: string }[];
+  /** For the news automation: the outside signals it found (or, in a test, would save). */
+  signals?: { id?: string; headline: string; watch: string; tone: string }[];
   note?: string;
 }
 
@@ -170,6 +172,7 @@ const SignalSchema = z.object({
   publishedAt: time,
   ideaId: z.string().optional(),
   missed: z.boolean(),
+  origin: z.enum(['person', 'agent']).default('person'),
 });
 
 const MemorySchema = z.union([
@@ -189,7 +192,7 @@ const MemorySchema = z.union([
 const RunSchema = z.object({
   id: z.string(),
   ideaId: z.string().nullable(),
-  job: z.enum(['memory', 'size', 'propose', 'lesson', 'scan', 'build_outside', 'build_inside']),
+  job: z.enum(['memory', 'size', 'propose', 'lesson', 'scan', 'build_outside', 'build_inside', 'find_signals']),
   agent: z.string().nullable(),
   status: z.enum(['ok', 'error']),
   reply: z.string().optional(),
@@ -199,12 +202,13 @@ const RunSchema = z.object({
   task: z.string().optional(),
   durationMs: z.number().optional(),
   by: z.string().optional(),
-  automation: z.enum(['outside_cards', 'inside_cards']).optional(),
+  automation: z.enum(['news_signals', 'outside_cards', 'inside_cards']).optional(),
   dry: z.boolean().optional(),
   result: z
     .object({
       cards: z.array(z.object({ id: z.string().optional(), title: z.string(), kind: z.string() })).default([]),
       skipped: z.array(z.object({ title: z.string(), reason: z.string() })).default([]),
+      signals: z.array(z.object({ id: z.string().optional(), headline: z.string(), watch: z.string(), tone: z.string() })).optional(),
       note: z.string().optional(),
     })
     .optional(),
@@ -213,7 +217,7 @@ const RunSchema = z.object({
 });
 
 const AutomationSchema = z.object({
-  id: z.enum(['outside_cards', 'inside_cards']),
+  id: z.enum(['news_signals', 'outside_cards', 'inside_cards']),
   enabled: z.boolean(),
   testedAt: time.optional(),
   maxCardsPerRun: z.number(),
@@ -260,6 +264,7 @@ export function toMarketSignal(w: SignalWire): MarketSignal {
     sourceUrl: w.sourceUrl,
     ...(w.ideaId ? { ideaId: w.ideaId } : {}),
     ...(w.missed ? { missed: true } : {}),
+    ...(w.origin === 'agent' ? { foundBy: 'News Scout' } : {}),
   };
 }
 

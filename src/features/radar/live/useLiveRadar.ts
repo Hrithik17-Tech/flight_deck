@@ -270,11 +270,16 @@ export function useLiveRadar(): LiveRadar {
           return;
         }
         setRuns((list) => prependRun(list, r.data));
-        const made = r.data.result?.cards.length ?? 0;
-        if (r.data.status !== 'ok') toast({ tone: 'warn', title: 'Card Builder didn’t finish', body: r.data.error });
-        else if (dry) toast({ tone: 'info', title: `Test: it would build ${made} ${made === 1 ? 'card' : 'cards'}`, body: 'Nothing was built. Switch it on, or run it now.' });
+        const news = r.data.result?.signals !== undefined;
+        const made = news ? (r.data.result?.signals?.length ?? 0) : (r.data.result?.cards.length ?? 0);
+        const what = news ? (made === 1 ? 'signal' : 'signals') : made === 1 ? 'card' : 'cards';
+        if (r.data.status !== 'ok') toast({ tone: 'warn', title: `${news ? 'News Scout' : 'Card Builder'} didn’t finish`, body: r.data.error });
+        else if (dry) toast({ tone: 'info', title: `Test: it would ${news ? 'save' : 'build'} ${made} ${what}`, body: `Nothing was ${news ? 'saved' : 'built'}. Switch it on, or run it now.` });
         else {
-          toast({ tone: 'good', title: `Built ${made} ${made === 1 ? 'card' : 'cards'}`, body: made ? 'They are spotted: check each, size it, or delete it.' : 'Nothing new this time.' });
+          const body = news
+            ? made ? 'They are under Outside signals. Turn them into cards next.' : (r.data.result?.note ?? 'Nothing in the news mattered enough.')
+            : made ? 'They are spotted: check each, size it, or delete it.' : 'Nothing new this time.';
+          toast({ tone: 'good', title: `${news ? 'Found' : 'Built'} ${made} ${what}`, body });
           if (made) reload();
         }
       });

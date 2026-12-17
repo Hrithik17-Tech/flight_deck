@@ -14,6 +14,10 @@ const TILE: Readonly<Record<string, { does: string; when: string }>> = {
   'flightdeck-fit-size': { does: JOB_INFO.size.does, when: 'Spotted and scored cards' },
   'flightdeck-proposal': { does: JOB_INFO.propose.does, when: 'Scored new business, picked and building cards' },
   'flightdeck-win-loss': { does: JOB_INFO.lesson.does, when: 'Cards in a test, scaled or stopped' },
+  'flightdeck-news-scout': {
+    does: 'Reads public news for the nine outside watches each morning and keeps the stories that matter for TLE as outside signals.',
+    when: 'Radar automations, by hand or daily',
+  },
   'flightdeck-card-builder': {
     does: 'Builds new spotted cards: from outside signals no card uses yet, or from what project memory finds in TLE’s own apps. A person checks each one.',
     when: 'Radar automations, by hand or daily',

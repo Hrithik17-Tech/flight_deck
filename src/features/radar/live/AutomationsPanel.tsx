@@ -17,9 +17,10 @@ interface AutomationsPanelProps {
   switchTo: (id: AutomationId, on: boolean) => void;
 }
 
-const ROW: Readonly<Record<AutomationId, { title: string; reads: string }>> = {
-  outside_cards: { title: JOB_INFO.build_outside.label, reads: 'Reads: outside signals no card uses yet (add them under Outside signals).' },
-  inside_cards: { title: JOB_INFO.build_inside.label, reads: 'Reads: what the team’s project memory finds in TLE’s apps (alumni, trainers portal).' },
+const ROW: Readonly<Record<AutomationId, { job: 'find_signals' | 'build_outside' | 'build_inside'; reads: string; makes: string }>> = {
+  news_signals: { job: 'find_signals', reads: 'Reads: public news (Google News) for policy, tenders, competitors, employers, universities and the PW group.', makes: 'signals' },
+  outside_cards: { job: 'build_outside', reads: 'Reads: outside signals no card uses yet, from the News Scout or added by hand.', makes: 'cards' },
+  inside_cards: { job: 'build_inside', reads: 'Reads: what the team’s project memory finds in TLE’s apps (alumni, trainers portal).', makes: 'cards' },
 };
 
 type Stage = 'untested' | 'tested' | 'on';
@@ -39,13 +40,13 @@ function AutomationRow({ a, busy, press, switchTo, scheduleWhen }: { a: LiveAuto
   return (
     <Card className="flex flex-col" data-testid="radar-automation" data-automation={a.id} data-stage={stage}>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-display text-[15.5px] font-bold text-ink">{row.title}</h3>
+        <h3 className="font-display text-[15.5px] font-bold text-ink">{JOB_INFO[row.job].label}</h3>
         <Badge tone={STAGE[stage].tone}>{STAGE[stage].label}</Badge>
       </div>
-      <p className="mt-1 text-[13px] text-ink-2">{JOB_INFO[a.id === 'outside_cards' ? 'build_outside' : 'build_inside'].does}</p>
+      <p className="mt-1 text-[13px] text-ink-2">{JOB_INFO[row.job].does}</p>
       <p className="mt-1 text-[12.5px] text-muted">{row.reads}</p>
       <p className="mt-1 text-[12.5px] text-muted">
-        Makes at most {a.maxCardsPerRun} cards a run, as spotted. {stage === 'on' ? (scheduleWhen ? `Runs ${scheduleWhen}.` : 'Runs when you press Run now (the daily schedule is not set up).') : 'Test it first: a test builds nothing.'}
+        {row.makes === 'cards' ? `Makes at most ${a.maxCardsPerRun} cards a run, as spotted.` : `Saves at most ${a.maxCardsPerRun} signals a run.`} {stage === 'on' ? (scheduleWhen ? `Runs ${scheduleWhen}.` : 'Runs when you press Run now (the daily schedule is not set up).') : 'Test it first: a test builds nothing.'}
         {expert ? ` Today: ${a.realRunsToday} of ${a.maxRealRunsPerDay} runs, ${a.testsToday} of ${a.maxTestsPerDay} tests.` : ''}
       </p>
       {a.lastRun && (
@@ -104,7 +105,10 @@ export function AutomationsPanel({ view, error, retry, busy, press, switchTo }: 
           ? `Switched-on automations run ${when}, and any time you press Run now.`
           : 'The daily schedule is not set up yet: automations run when you press Run now. To run daily, set RADAR_CRON_TOKEN on Render and in GitHub (see the API’s README).'}
       </p>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <p className="text-[13px] text-ink-2">
+        Switched on, they run in this order each morning: find signals in the news, turn new signals into cards, then build cards from inside TLE.
+      </p>
+      <div className="grid gap-4 lg:grid-cols-3">
         {view.automations.map((a) => (
           <AutomationRow key={a.id} a={a} busy={busy(a.id)} press={press} switchTo={switchTo} scheduleWhen={when} />
         ))}

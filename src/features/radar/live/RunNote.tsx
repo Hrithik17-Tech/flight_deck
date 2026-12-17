@@ -44,6 +44,11 @@ export function MemoryLine({ memory, alone }: { memory?: RunMemory; alone?: bool
 function resultText(run: LiveRun): string {
   const r = run.result;
   if (!r) return run.reply ?? '';
+  if (r.signals) {
+    const heads = r.signals.map((s) => s.headline).join('; ');
+    const n = r.signals.length;
+    return n === 0 ? (r.note ?? 'Nothing in the news mattered enough.') : `${run.dry ? 'Would save' : 'Saved'} ${n} outside ${n === 1 ? 'signal' : 'signals'}: ${heads}.`;
+  }
   const titles = r.cards.map((c) => c.title).join('; ');
   const made = r.cards.length === 0 ? (r.note ?? 'Nothing new to add.') : `${run.dry ? 'Would build' : 'Built'} ${r.cards.length} ${r.cards.length === 1 ? 'card' : 'cards'}: ${titles}.`;
   const skipped = r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.map((x) => `${x.title} (${x.reason})`).join('; ')}.` : '';

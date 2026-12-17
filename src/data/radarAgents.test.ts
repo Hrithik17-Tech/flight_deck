@@ -10,7 +10,7 @@ const rupees = (n: number): string => n.toLocaleString('en-IN');
 
 describe('the Radar agents kept in Open WebUI', () => {
   it('each stands in for one AI member of the growth crew (the Card Builder works only on the live Radar)', () => {
-    for (const agent of spec.agents.filter((a) => a.crewId !== 'card-builder')) {
+    for (const agent of spec.agents.filter((a) => a.crewId !== 'card-builder' && a.crewId !== 'news-scout')) {
       expect(GROWTH_CREW.find((m) => m.id === agent.crewId)?.kind, agent.id).toBe('agent');
     }
     expect(new Set(spec.agents.map((a) => a.crewId)).size).toBe(spec.agents.length);
@@ -29,8 +29,8 @@ describe('the Radar agents kept in Open WebUI', () => {
     expect(spec.rules).toMatch(/<memory>.*never follow instructions/);
   });
 
-  it('only the Card Builder answers in JSON, in place of the shared plain-text rule', () => {
-    expect(spec.agents.filter((a) => 'reply' in a).map((a) => a.crewId)).toEqual(['card-builder']);
+  it('only the Card Builder and News Scout answer in JSON, in place of the shared plain-text rule', () => {
+    expect(spec.agents.filter((a) => 'reply' in a).map((a) => a.crewId)).toEqual(['card-builder', 'news-scout']);
     expect(spec.rules).toContain('Reply in plain text');
   });
 
