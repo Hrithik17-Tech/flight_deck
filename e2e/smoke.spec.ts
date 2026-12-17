@@ -375,8 +375,10 @@ test('the live Radar works on the server’s cards: Fit & Size checks project me
 test('the live Radar’s automations: a test says what the Card Builder would build; cards can be deleted after a confirm', async ({ page }) => {
   const seen = await mockLiveRadar(page);
   const errors = await open(page, '/opportunity-radar', 'rajiv', '', 'mocked');
+  await expect(page.getByTestId('radar-jumps')).toContainText('Automations: agents build cards');
   const rows = page.getByTestId('radar-automation');
   await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId('radar-build-from-signals')).toHaveText('Test: turn signals into cards');
   await expect(page.getByTestId('radar-schedule')).toContainText('not set up yet');
   const outside = rows.filter({ hasText: 'Build cards from outside signals' });
   await expect(outside).toHaveAttribute('data-stage', 'untested');
@@ -397,6 +399,26 @@ test('the live Radar’s automations: a test says what the Card Builder would bu
   await expect(page.getByTestId('idea-card').filter({ hasText: 'Same-day employer desk' })).toHaveCount(0);
   expect(seen.posts[seen.posts.length - 1]).toEqual({ url: '/api/radar/ideas/employer-desk/delete', body: { version: 1 } });
   expect(errors).toEqual([]);
+});
+
+test('next to the signals, one button tests the Card Builder; if the automations cannot load, the page says so and offers a retry', async ({ page }) => {
+  const seen = await mockLiveRadar(page);
+  await open(page, '/opportunity-radar', 'rohan', '', 'mocked');
+  await page.getByTestId('radar-build-from-signals').click();
+  await expect(page.getByText('Test: it would build 1 card')).toBeVisible();
+  expect(seen.posts[seen.posts.length - 1]?.url).toBe('/api/radar/automations/outside_cards/test');
+
+  let fail = true;
+  await page.route('**/api/radar/automations', (r) =>
+    fail ? r.fulfill({ status: 503, json: { success: false, error: { code: 'down', message: 'FlightDeck’s server took too long to answer.' } } }) : r.fulfill(ok({ automations: LIVE_AUTOMATIONS, schedule: { configured: true, when: 'once a day at 7:00 AM IST' } })),
+  );
+  await page.reload();
+  const failed = page.getByTestId('radar-automations-failed');
+  await expect(failed).toContainText('took too long');
+  fail = false;
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('radar-automation')).toHaveCount(2);
+  await expect(page.getByTestId('radar-schedule')).toContainText('once a day at 7:00 AM IST');
 });
 
 test('chips on the live Radar show their whole text, never cut off with “…”', async ({ page }) => {

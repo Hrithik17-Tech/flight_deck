@@ -1,4 +1,4 @@
-import { BookMarked, BookOpen, Loader2, Newspaper, Plus, Radar, RefreshCw, Telescope } from 'lucide-react';
+import { BookMarked, BookOpen, Bot, Loader2, Newspaper, Plus, Radar, RefreshCw, Telescope } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../../domain/screens';
 import type { OpportunityKind } from '../../../domain/opportunity';
@@ -6,6 +6,7 @@ import { layoutBlips, scopeInputs } from '../../../domain/radarScope';
 import type { LiveIdea } from '../../../integrations/radarApi';
 import { useMotionOn } from '../../../store/hooks';
 import { Button, LinkButton } from '../../../ui/Button';
+import { ScrollLink } from '../../../ui/ScrollLink';
 import { Tabs } from '../../../ui/Controls';
 import { EmptyState, PageHeader, Section } from '../../../ui/Layout';
 import { RadarScope } from '../RadarScope';
@@ -26,6 +27,15 @@ import { ScoreModal } from './ScoreModal';
 import { autoKey, SCAN_KEY, useLiveRadar } from './useLiveRadar';
 
 const KINDS: readonly OpportunityKind[] = ['leak', 'gap', 'bet', 'threat'];
+
+/** Quick jumps under the title: the page is long, and the automations must be easy to find. */
+const JUMPS: readonly { id: string; label: string }[] = [
+  { id: 'radar-live-automations', label: 'Automations: agents build cards' },
+  { id: 'radar-live-board', label: 'This month’s board' },
+  { id: 'radar-live-cards', label: 'Every card' },
+  { id: 'radar-live-signals', label: 'Outside signals' },
+  { id: 'radar-live-activity', label: 'Agent activity' },
+];
 const anchorOf = (id: string): string => `live-idea-${id}`;
 const FLASH_MS = 2500;
 const JUMP_TRIES = 5;
@@ -35,6 +45,28 @@ function UnderstandButton() {
     <LinkButton to={OPPORTUNITY_RADAR_UNDERSTAND_PATH} icon={<BookOpen size={15} />} data-testid="radar-understand">
       Understand this module
     </LinkButton>
+  );
+}
+
+/**
+ * Next to the signals: run the outside card-building automation from here. Untested, it runs a test
+ * (builds nothing, shows what it would build); tested, it builds the cards now. Same rules and daily caps.
+ */
+function BuildFromSignals({ radar }: { radar: ReturnType<typeof useLiveRadar> }) {
+  const outside = radar.automations?.automations.find((a) => a.id === 'outside_cards');
+  const busy = radar.busy.has(autoKey('outside_cards'));
+  const tested = outside?.testedAt !== undefined;
+  return (
+    <Button
+      size="sm"
+      variant="primary"
+      icon={busy ? <Loader2 size={14} className="animate-spin" /> : <Bot size={14} />}
+      disabled={!outside || busy || (tested && outside.realRunsToday >= outside.maxRealRunsPerDay)}
+      onClick={() => radar.pressAutomation('outside_cards', !tested)}
+      data-testid="radar-build-from-signals"
+    >
+      {tested ? 'Turn new signals into cards' : 'Test: turn signals into cards'}
+    </Button>
   );
 }
 
@@ -119,6 +151,15 @@ export function LiveRadarPage() {
         </>
       }
     >
+      {radar.load.status === 'ready' && (
+        <nav aria-label="On this page" className="mt-4 flex flex-wrap gap-2" data-testid="radar-jumps">
+          {JUMPS.map((j) => (
+            <ScrollLink key={j.id} targetId={j.id} className="rounded-full border border-line-2 bg-surface px-3 py-1 text-[12.5px] font-semibold text-ink-2 hover:border-accent hover:text-ink">
+              {j.label}
+            </ScrollLink>
+          ))}
+        </nav>
+      )}
       {radar.load.status === 'ready' && samples > 0 && (
         <p className="mt-4 text-[13px] text-muted" data-testid="radar-samples-left">
           {samples} {samples === 1 ? 'card still has' : 'cards still have'} sample numbers. Size each with Fit & Size, then set its score.
@@ -158,10 +199,17 @@ export function LiveRadarPage() {
         title="Radar automations"
         subtitle="Agents build new cards on their own: from outside signals, and from what project memory finds inside TLE’s apps. Test one, then switch it on or run it now. Every card it makes starts as spotted, for a person to check."
       >
-        <AutomationsPanel view={radar.automations} busy={(id) => radar.busy.has(autoKey(id))} press={radar.pressAutomation} switchTo={radar.switchAutomation} />
+        <AutomationsPanel
+          view={radar.automations}
+          error={radar.automationsError}
+          retry={radar.reloadAutomations}
+          busy={(id) => radar.busy.has(autoKey(id))}
+          press={radar.pressAutomation}
+          switchTo={radar.switchAutomation}
+        />
       </Section>
 
-      <Section title="This month’s board" subtitle="The three best-ranked scored cards. Pick one to build it in two weeks; park one to keep it for next month.">
+      <Section id="radar-live-board" title="This month’s board" subtitle="The three best-ranked scored cards. Pick one to build it in two weeks; park one to keep it for next month.">
         <LiveBoard ranked={radar.ranked} board={radar.board} latest={latest} busy={radar.busy} handlers={handlers} move={radar.move} park={radar.park} />
       </Section>
 
@@ -171,7 +219,7 @@ export function LiveRadarPage() {
         </Section>
       )}
 
-      <Section title="Every card" subtitle="Each card offers the agent jobs that fit its stage. Its newest answer shows on it; the rest are in its case file.">
+      <Section id="radar-live-cards" title="Every card" subtitle="Each card offers the agent jobs that fit its stage. Its newest answer shows on it; the rest are in its case file.">
         {radar.ideas.length === 0 ? (
           <EmptyState
             icon={<Plus size={22} />}
@@ -198,12 +246,14 @@ export function LiveRadarPage() {
       </Section>
 
       <Section
+        id="radar-live-signals"
         title="Outside signals"
-        subtitle="Public news the Market Scout reads. Add one with its link, then ask the scout which matter."
+        subtitle="Public news the agents read. Add one with its link. The Card Builder turns new signals into cards; the Market Scout says which matter most."
         actions={
           <>
             <Button size="sm" icon={<Newspaper size={14} />} onClick={() => setAddingSignal(true)}>Add a signal</Button>
-            <Button size="sm" variant="primary" icon={scanning ? <Loader2 size={14} className="animate-spin" /> : <Telescope size={14} />} disabled={scanning || openSignals === 0} title={openSignals === 0 ? 'Add a signal first: the scout reads only what is saved here.' : undefined} onClick={radar.scan} data-testid="radar-scan">
+            <BuildFromSignals radar={radar} />
+            <Button size="sm" icon={scanning ? <Loader2 size={14} className="animate-spin" /> : <Telescope size={14} />} disabled={scanning || openSignals === 0} title={openSignals === 0 ? 'Add a signal first: the scout reads only what is saved here.' : undefined} onClick={radar.scan} data-testid="radar-scan">
               {JOB_INFO.scan.label}
             </Button>
           </>
@@ -222,7 +272,7 @@ export function LiveRadarPage() {
         )}
       </Section>
 
-      <Section title="Agent activity" subtitle="Every run, newest first. Each is also in its card’s case file.">
+      <Section id="radar-live-activity" title="Agent activity" subtitle="Every run, newest first. Each is also in its card’s case file.">
         <ActivityList runs={radar.runs} ideas={radar.ideas} />
       </Section>
 

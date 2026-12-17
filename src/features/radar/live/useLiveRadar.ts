@@ -54,6 +54,9 @@ export interface LiveRadar {
   remove: (idea: LiveIdea) => Promise<boolean>;
   /** The card-building automations; null until loaded, or when they could not be read. */
   automations: AutomationsView | null;
+  /** Why the automations could not be read, if they could not. */
+  automationsError: string | null;
+  reloadAutomations: () => void;
   /** Test (dry) or run one: the Card Builder makes spotted cards on a real run. */
   pressAutomation: (id: AutomationId, dry: boolean) => void;
   switchAutomation: (id: AutomationId, on: boolean) => void;
@@ -75,6 +78,16 @@ export function useLiveRadar(): LiveRadar {
   const [runs, setRuns] = useState<readonly LiveRun[]>([]);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [automations, setAutomations] = useState<AutomationsView | null>(null);
+  const [automationsError, setAutomationsError] = useState<string | null>(null);
+
+  const reloadAutomations = useCallback(() => {
+    setAutomationsError(null);
+    void loadAutomations().then((r) => {
+      if (!alive.current) return;
+      if (r.ok) setAutomations(r.data);
+      else setAutomationsError(r.message);
+    });
+  }, []);
   const alive = useRef(true);
   const loadSeq = useRef(0);
 
@@ -92,10 +105,8 @@ export function useLiveRadar(): LiveRadar {
       setRuns(r.data.runs);
       setLoad({ status: 'ready' });
     });
-    void loadAutomations().then((r) => {
-      if (alive.current && seq === loadSeq.current && r.ok) setAutomations(r.data);
-    });
-  }, []);
+    reloadAutomations();
+  }, [reloadAutomations]);
 
   useEffect(() => {
     alive.current = true;
@@ -291,6 +302,6 @@ export function useLiveRadar(): LiveRadar {
 
   return {
     load, ideas, signals, runs, ranked, board, busy, reload, move, park, score, create, run, scan, addSignal, remove,
-    automations, pressAutomation: pressAuto, switchAutomation: switchAuto,
+    automations, automationsError, reloadAutomations, pressAutomation: pressAuto, switchAutomation: switchAuto,
   };
 }

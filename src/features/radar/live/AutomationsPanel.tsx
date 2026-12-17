@@ -1,4 +1,4 @@
-import { CalendarClock, FlaskConical, Loader2, Pause, Play, Power } from 'lucide-react';
+import { CalendarClock, FlaskConical, Loader2, Pause, Play, Power, RefreshCw } from 'lucide-react';
 import type { AutomationId, AutomationsView, LiveAutomation } from '../../../integrations/radarApi';
 import { useExpert } from '../../../store/hooks';
 import { Badge, type Tone } from '../../../ui/Badge';
@@ -9,6 +9,9 @@ import { RunNote, Stamp } from './RunNote';
 
 interface AutomationsPanelProps {
   view: AutomationsView | null;
+  /** Why they could not be read; shown with a way to try again. */
+  error?: string | null;
+  retry?: () => void;
   busy: (id: AutomationId) => boolean;
   press: (id: AutomationId, dry: boolean) => void;
   switchTo: (id: AutomationId, on: boolean) => void;
@@ -82,7 +85,15 @@ function AutomationRow({ a, busy, press, switchTo, scheduleWhen }: { a: LiveAuto
  * The live Radar's automations: the Card Builder makes spotted cards from outside signals or from what
  * project memory finds in TLE's apps. Test first, then switch on (daily) or run now. People check every card.
  */
-export function AutomationsPanel({ view, busy, press, switchTo }: AutomationsPanelProps) {
+export function AutomationsPanel({ view, error, retry, busy, press, switchTo }: AutomationsPanelProps) {
+  if (!view && error) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[color-mix(in_srgb,var(--warn)_12%,transparent)] px-3 py-2.5 text-[13px] text-warn-ink" role="alert" data-testid="radar-automations-failed">
+        <span className="min-w-0 flex-1">The automations could not be loaded: {error}</span>
+        {retry && <Button size="sm" icon={<RefreshCw size={14} />} onClick={retry}>Try again</Button>}
+      </div>
+    );
+  }
   if (!view) return <p className="text-[13px] text-muted" role="status">Loading the automations…</p>;
   const when = view.schedule.configured ? view.schedule.when : null;
   return (
