@@ -77,6 +77,14 @@ It starts empty: only real cards and signals go here (**New idea**, **Add a sign
 person sets the score and picks from the board.
 **Ask the Market Scout** reads the open outside signals; **Add a signal** stores a public news item with its link.
 
+**Radar automations** let agents build cards on their own. *Build cards from outside signals*: the Card Builder
+(a fifth Open WebUI agent, JSON answers only) turns signals no card uses yet into spotted cards, each naming
+its signals. *Build cards from inside TLE*: Flight Control asks project memory where TLE's own apps are
+half-built or slow, then the Card Builder turns that into cards. Test one (builds nothing), then **Switch on**
+(runs daily at 7:00 AM IST once `RADAR_CRON_TOKEN` is set, see the API's README) or **Run now**. Agent-built
+cards say so; a person checks, sizes or **Delete**s each one (delete asks first and can't be undone; a deleted
+card is remembered, so the automations never suggest it again, and each outside signal is read only once).
+
 **Understand this module** (`#/opportunity-radar/understand`) opens the walkthrough on sample data (every
 sample card and signal lives only there): the radar,
 the growth crew, Radar automations, the loop, how the score works and the scouts' rules. Nothing there is saved.

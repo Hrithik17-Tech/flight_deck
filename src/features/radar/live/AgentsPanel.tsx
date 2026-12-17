@@ -1,32 +1,29 @@
 import { Bot, Brain, CircleCheck, CircleAlert, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { checkAgents, RADAR_AGENTS, shortAgentName, type AgentCheck } from '../../../integrations/openWebUI';
-import { memoryStatus, type MemoryProject, type RunJob } from '../../../integrations/radarApi';
+import { memoryStatus, type MemoryProject } from '../../../integrations/radarApi';
 import type { ApiResult } from '../../../integrations/api';
 import { useExpert } from '../../../store/hooks';
 import { Badge } from '../../../ui/Badge';
 import { Card } from '../../../ui/Card';
 import { JOB_INFO } from './liveRadar';
 
-/** Each Radar agent's one job on the live page. */
-const JOB_OF_AGENT: Readonly<Record<string, RunJob>> = {
-  'flightdeck-market-scout': 'scan',
-  'flightdeck-fit-size': 'size',
-  'flightdeck-proposal': 'propose',
-  'flightdeck-win-loss': 'lesson',
+/** What each Radar agent does on the live page, and when. */
+const TILE: Readonly<Record<string, { does: string; when: string }>> = {
+  'flightdeck-market-scout': { does: JOB_INFO.scan.does, when: 'Outside signals, any time' },
+  'flightdeck-fit-size': { does: JOB_INFO.size.does, when: 'Spotted and scored cards' },
+  'flightdeck-proposal': { does: JOB_INFO.propose.does, when: 'Scored new business, picked and building cards' },
+  'flightdeck-win-loss': { does: JOB_INFO.lesson.does, when: 'Cards in a test, scaled or stopped' },
+  'flightdeck-card-builder': {
+    does: 'Builds new spotted cards: from outside signals no card uses yet, or from what project memory finds in TLE’s own apps. A person checks each one.',
+    when: 'Radar automations, by hand or daily',
+  },
 };
-
-const WHEN: Readonly<Record<RunJob, string>> = {
-  scan: 'Outside signals, any time',
-  size: 'Spotted and scored cards',
-  propose: 'Scored new business, picked and building cards',
-  lesson: 'Cards in a test, scaled or stopped',
-  memory: 'Any card',
-};
+const MEMORY_WHEN = 'Any card, before Fit & Size and Proposal, and for the inside automation';
 
 const STEPS: readonly string[] = [
   'You press a job on a card.',
-  'For Fit & Size and Proposal, Flight Control first asks the team’s project memory what TLE’s platform already has for that card.',
+  'For Fit & Size, Proposal and the inside automation, Flight Control first asks the team’s project memory what TLE’s platform already has.',
   'The agent in Open WebUI gets the card, plus that answer fenced as data.',
   'The reply, what memory said and the exact job are saved in the card’s case file. A person decides.',
 ];
@@ -90,19 +87,19 @@ export function AgentsPanel() {
         <StatusRow ok={agentText.ok}>{agentText.text}</StatusRow>
         <StatusRow ok={memoryText.ok}>{memoryText.text}</StatusRow>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {RADAR_AGENTS.map((a) => {
-          const job = JOB_OF_AGENT[a.id] ?? 'memory';
+          const tile = TILE[a.id] ?? { does: '', when: '' };
           return (
             <Card key={a.id} className="flex flex-col" data-testid="agent-tile">
               <div className="flex items-center gap-2">
                 <Bot size={16} className="text-accent" aria-hidden="true" />
                 <h3 className="font-display text-[15px] font-bold text-ink">{shortAgentName(a)}</h3>
               </div>
-              <p className="mt-1 text-[12.5px] text-ink-2">{JOB_INFO[job].does}</p>
-              <p className="mt-1.5 text-[12px] text-muted">On: {WHEN[job]}</p>
+              <p className="mt-1 text-[12.5px] text-ink-2">{tile.does}</p>
+              <p className="mt-1.5 text-[12px] text-muted">On: {tile.when}</p>
               <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
-                {a.memory && <Badge tone="memory" icon={<Brain size={12} />}>Checks project memory first</Badge>}
+                {a.memory && <Badge wrap tone="memory" icon={<Brain size={12} />}>Checks project memory first</Badge>}
                 {expert && <Badge>{a.baseModel}</Badge>}
               </div>
             </Card>
@@ -114,9 +111,9 @@ export function AgentsPanel() {
             <h3 className="font-display text-[15px] font-bold text-ink">Project memory</h3>
           </div>
           <p className="mt-1 text-[12.5px] text-ink-2">The team’s code knowledge graph of TLE’s apps. It says what already exists: screens, APIs, tables. It is not an agent and never writes code.</p>
-          <p className="mt-1.5 text-[12px] text-muted">On: {WHEN.memory}, or before Fit & Size and Proposal</p>
+          <p className="mt-1.5 text-[12px] text-muted">On: {MEMORY_WHEN}</p>
           <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
-            <Badge tone="warn">Unconfirmed answers are leads, not facts</Badge>
+            <Badge wrap tone="warn">Unconfirmed answers are leads, not facts</Badge>
           </div>
         </Card>
       </div>

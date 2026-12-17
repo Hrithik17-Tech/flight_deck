@@ -5,12 +5,18 @@ import type { ApiResult } from '../../../integrations/api';
 import {
   addSignal as addSignalApi,
   createIdea as createIdeaApi,
+  deleteIdea,
+  loadAutomations,
   loadBoard,
+  pressAutomation,
+  switchAutomation,
   moveIdea,
   parkIdea,
   runJob,
   runScan,
   scoreIdea,
+  type AutomationId,
+  type AutomationsView,
   type IdeaJob,
   type LiveIdea,
   type LiveRun,
@@ -44,7 +50,17 @@ export interface LiveRadar {
   run: (idea: LiveIdea, job: IdeaJob) => void;
   scan: () => void;
   addSignal: (input: NewSignalInput) => Promise<boolean>;
+  /** Deletes a card for good (with its runs and history). */
+  remove: (idea: LiveIdea) => Promise<boolean>;
+  /** The card-building automations; null until loaded, or when they could not be read. */
+  automations: AutomationsView | null;
+  /** Test (dry) or run one: the Card Builder makes spotted cards on a real run. */
+  pressAutomation: (id: AutomationId, dry: boolean) => void;
+  switchAutomation: (id: AutomationId, on: boolean) => void;
 }
+
+/** busy key for an automation's call. */
+export const autoKey = (id: AutomationId): string => `#auto:${id}`;
 
 /**
  * The live Radar: cards, signals and agent runs from FlightDeck's server. Every change is a server
@@ -58,6 +74,7 @@ export function useLiveRadar(): LiveRadar {
   const [signals, setSignals] = useState<readonly MarketSignal[]>([]);
   const [runs, setRuns] = useState<readonly LiveRun[]>([]);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [automations, setAutomations] = useState<AutomationsView | null>(null);
   const alive = useRef(true);
   const loadSeq = useRef(0);
 
@@ -74,6 +91,9 @@ export function useLiveRadar(): LiveRadar {
       setSignals(r.data.signals);
       setRuns(r.data.runs);
       setLoad({ status: 'ready' });
+    });
+    void loadAutomations().then((r) => {
+      if (alive.current && seq === loadSeq.current && r.ok) setAutomations(r.data);
     });
   }, []);
 
@@ -208,8 +228,69 @@ export function useLiveRadar(): LiveRadar {
     [toast, withBusy],
   );
 
+  const remove = useCallback(
+    async (idea: LiveIdea): Promise<boolean> => {
+      const r = await withBusy(idea.id, () => deleteIdea(idea));
+      if (!alive.current) return false;
+      if (!r) {
+        toast({ tone: 'info', title: 'Still working on this card', body: 'Wait for the agent to finish, then delete it.' });
+        return false;
+      }
+      if (!r.ok) {
+        refused('Card not deleted', r);
+        return false;
+      }
+      setIdeas((list) => list.filter((i) => i.id !== idea.id));
+      setRuns((list) => list.filter((x) => x.ideaId !== idea.id));
+      setSignals((list) => list.map((x) => (x.ideaId === idea.id ? (({ ideaId: _gone, ...rest }) => rest)(x) : x)));
+      toast({ tone: 'info', title: `${idea.title}: deleted`, body: 'Its agent runs and history went with it. The audit log keeps a note.' });
+      return true;
+    },
+    [withBusy, refused, toast],
+  );
+
+  const pressAuto = useCallback(
+    (id: AutomationId, dry: boolean) => {
+      void withBusy(autoKey(id), () => pressAutomation(id, dry)).then((r) => {
+        if (!r || !alive.current) return;
+        void loadAutomations().then((a) => alive.current && a.ok && setAutomations(a.data));
+        if (!r.ok) {
+          toast({ tone: 'warn', title: dry ? 'Test not run' : 'Not run', body: r.message });
+          return;
+        }
+        setRuns((list) => prependRun(list, r.data));
+        const made = r.data.result?.cards.length ?? 0;
+        if (r.data.status !== 'ok') toast({ tone: 'warn', title: 'Card Builder didn’t finish', body: r.data.error });
+        else if (dry) toast({ tone: 'info', title: `Test: it would build ${made} ${made === 1 ? 'card' : 'cards'}`, body: 'Nothing was built. Switch it on, or run it now.' });
+        else {
+          toast({ tone: 'good', title: `Built ${made} ${made === 1 ? 'card' : 'cards'}`, body: made ? 'They are spotted: check each, size it, or delete it.' : 'Nothing new this time.' });
+          if (made) reload();
+        }
+      });
+    },
+    [withBusy, toast, reload],
+  );
+
+  const switchAuto = useCallback(
+    (id: AutomationId, on: boolean) => {
+      void withBusy(autoKey(id), () => switchAutomation(id, on)).then((r) => {
+        if (!r || !alive.current) return;
+        if (!r.ok) {
+          toast({ tone: 'warn', title: 'Not changed', body: r.message });
+          return;
+        }
+        setAutomations(r.data);
+        toast({ tone: on ? 'good' : 'info', title: on ? 'Switched on' : 'Paused', body: on ? (r.data.schedule.configured ? `It now runs ${r.data.schedule.when}.` : 'The daily schedule is not set up yet, so it runs when you press Run now.') : undefined });
+      });
+    },
+    [withBusy, toast],
+  );
+
   const ranked = useMemo(() => rankIdeas(ideas, RADAR_RATES), [ideas]);
   const board = useMemo(() => boardTop(ideas, RADAR_RATES) as LiveIdea[], [ideas]);
 
-  return { load, ideas, signals, runs, ranked, board, busy, reload, move, park, score, create, run, scan, addSignal };
+  return {
+    load, ideas, signals, runs, ranked, board, busy, reload, move, park, score, create, run, scan, addSignal, remove,
+    automations, pressAutomation: pressAuto, switchAutomation: switchAuto,
+  };
 }

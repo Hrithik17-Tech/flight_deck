@@ -40,6 +40,16 @@ export function MemoryLine({ memory, alone }: { memory?: RunMemory; alone?: bool
   );
 }
 
+/** "Built 2 cards: A, B" (or "Would build" for a test), and what it skipped. */
+function resultText(run: LiveRun): string {
+  const r = run.result;
+  if (!r) return run.reply ?? '';
+  const titles = r.cards.map((c) => c.title).join('; ');
+  const made = r.cards.length === 0 ? (r.note ?? 'Nothing new to add.') : `${run.dry ? 'Would build' : 'Built'} ${r.cards.length} ${r.cards.length === 1 ? 'card' : 'cards'}: ${titles}.`;
+  const skipped = r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.map((x) => `${x.title} (${x.reason})`).join('; ')}.` : '';
+  return `${made}${skipped}`;
+}
+
 /** One run's answer: the agent's reply, what project memory said, or why it failed. */
 export function RunNote({ run, compact }: { run: LiveRun; compact?: boolean }) {
   const expert = useExpert();
@@ -60,7 +70,7 @@ export function RunNote({ run, compact }: { run: LiveRun; compact?: boolean }) {
       </div>
     );
   }
-  const text = run.job === 'memory' && run.memory?.used ? run.memory.text : run.reply ?? '';
+  const text = run.job === 'memory' && run.memory?.used ? run.memory.text : resultText(run);
   return (
     <div className="mt-2 rounded-lg bg-accent-soft px-2.5 py-1.5 text-[12.5px] text-ink-2" data-testid="run-note">
       <span className="font-semibold text-ink">{run.job === 'memory' ? 'Project memory says:' : `${who} says:`}</span>{' '}

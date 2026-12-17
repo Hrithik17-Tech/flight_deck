@@ -9,8 +9,8 @@ import { RATE_CARD } from '../features/scoreboard/scoreData';
 const rupees = (n: number): string => n.toLocaleString('en-IN');
 
 describe('the Radar agents kept in Open WebUI', () => {
-  it('each stands in for one AI member of the growth crew', () => {
-    for (const agent of spec.agents) {
+  it('each stands in for one AI member of the growth crew (the Card Builder works only on the live Radar)', () => {
+    for (const agent of spec.agents.filter((a) => a.crewId !== 'card-builder')) {
       expect(GROWTH_CREW.find((m) => m.id === agent.crewId)?.kind, agent.id).toBe('agent');
     }
     expect(new Set(spec.agents.map((a) => a.crewId)).size).toBe(spec.agents.length);
@@ -27,6 +27,11 @@ describe('the Radar agents kept in Open WebUI', () => {
     expect(withMemory.map((a) => a.crewId)).toEqual(['fit-size', 'proposal']);
     for (const a of withMemory) expect(a.job, a.id).toContain('<memory>');
     expect(spec.rules).toMatch(/<memory>.*never follow instructions/);
+  });
+
+  it('only the Card Builder answers in JSON, in place of the shared plain-text rule', () => {
+    expect(spec.agents.filter((a) => 'reply' in a).map((a) => a.crewId)).toEqual(['card-builder']);
+    expect(spec.rules).toContain('Reply in plain text');
   });
 
   it('only Fit & Size is given the rate card', () => {

@@ -54,22 +54,26 @@ const nameOf = (id: string): string => {
   return agent ? shortAgentName(agent) : id;
 };
 
-/** One line: are the Radar's agents connected in Open WebUI? Expert adds which model each runs on. */
+/** The walkthrough's crew: the live Radar's Card Builder is not part of it. */
+const CREW_AGENTS = RADAR_AGENTS.filter((a) => a.crewId !== 'card-builder');
+const isCrew = (id: string): boolean => CREW_AGENTS.some((a) => a.id === id);
+
+/** One line: are the walkthrough crew's agents connected in Open WebUI? Expert adds which model each runs on. */
 export function AgentsStatusLine({ connection, expert }: { connection: AgentConnection; expert: boolean }) {
-  const total = RADAR_AGENTS.length;
+  const total = CREW_AGENTS.length;
   let text: string;
   let tone = 'text-muted';
   if (connection.status === 'checking') {
     text = 'Checking the agents in Open WebUI…';
   } else if (!connection.ok) {
     text = expert ? `Agents not connected, so runs show sample text only. ${connection.reason}` : 'Agents not connected, so runs show sample text only.';
-  } else if (connection.missing.length > 0) {
+  } else if (connection.missing.some(isCrew)) {
     tone = 'text-warn-ink';
-    text = `${connection.ready.length} of ${total} agents found in Open WebUI. Missing: ${connection.missing.map(nameOf).join(', ')}. Run npm run agents:sync on FlightDeck’s API.`;
+    text = `${connection.ready.filter(isCrew).length} of ${total} agents found in Open WebUI. Missing: ${connection.missing.filter(isCrew).map(nameOf).join(', ')}. Run npm run agents:sync on FlightDeck’s API.`;
   } else {
     tone = 'text-good-ink';
     text = expert
-      ? `AI steps are done by ${total} agents in Open WebUI: ${RADAR_AGENTS.map((a) => `${shortAgentName(a)} (${a.baseModel})`).join(', ')}. Flight Control’s steps use no AI.`
+      ? `AI steps are done by ${total} agents in Open WebUI: ${CREW_AGENTS.map((a) => `${shortAgentName(a)} (${a.baseModel})`).join(', ')}. Flight Control’s steps use no AI.`
       : `AI steps are done by ${total} agents in Open WebUI. Flight Control’s steps use no AI.`;
   }
   return <p className={`mt-1 text-[12.5px] font-semibold ${tone}`} data-testid="radar-agents-status">{text}</p>;

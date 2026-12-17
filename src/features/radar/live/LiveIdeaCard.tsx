@@ -1,4 +1,4 @@
-import { BookOpen, Brain, FileText, FlaskConical, Gauge, Loader2, Scale } from 'lucide-react';
+import { BookOpen, Bot, Brain, FileText, FlaskConical, Gauge, Loader2, Scale, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RankedOpportunity } from '../../../domain/opportunity';
 import type { IdeaJob, LiveIdea, LiveRun } from '../../../integrations/radarApi';
@@ -21,6 +21,7 @@ export interface CardHandlers {
   run: (idea: LiveIdea, job: IdeaJob) => void;
   openScore: (idea: LiveIdea) => void;
   openCase: (idea: LiveIdea) => void;
+  openDelete: (idea: LiveIdea) => void;
 }
 
 interface LiveIdeaCardProps {
@@ -69,12 +70,20 @@ export function LiveIdeaCard({ item, latest, busy, handlers, boardActions, place
           <Button size="sm" variant="ghost" icon={<BookOpen size={14} />} onClick={() => handlers.openCase(idea)}>
             Case file
           </Button>
+          <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} disabled={busy} onClick={() => handlers.openDelete(idea)} aria-label={`Delete ${idea.title}`}>
+            Delete
+          </Button>
         </>
       }
     >
+      {idea.origin === 'agent' && (
+        <div className="mt-2">
+          <Badge wrap tone="accent" icon={<Bot size={12} />}>Built by the Card Builder: check it, size it or delete it</Badge>
+        </div>
+      )}
       {idea.sample && idea.stage !== 'spotted' && (
         <div className="mt-2">
-          <Badge tone="warn">Sample numbers: set the score to confirm</Badge>
+          <Badge wrap tone="warn">Sample numbers: set the score to confirm</Badge>
         </div>
       )}
       {busy && <p className="mt-2 text-[12.5px] text-muted" role="status">Working on it: project memory first when the agent uses it, then the agent. This can take a minute.</p>}

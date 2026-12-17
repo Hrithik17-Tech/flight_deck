@@ -20,6 +20,9 @@ export function ActivityList({ runs, ideas }: { runs: readonly LiveRun[]; ideas:
           <Badge tone={r.status === 'ok' ? 'good' : 'warn'}>{r.status === 'ok' ? 'Answered' : 'Failed'}</Badge>
           <span className="font-semibold text-ink">{agentName(r.agent)}</span>
           <span className="text-ink-2">{JOB_INFO[r.job].label.toLowerCase()}{r.ideaId ? `: ${title.get(r.ideaId) ?? r.ideaId}` : ''}</span>
+          {r.dry && <Badge>test</Badge>}
+          {r.result && !r.dry && <Badge tone="accent">{r.result.cards.length} {r.result.cards.length === 1 ? 'card' : 'cards'} built</Badge>}
+          {r.by === undefined && r.automation && <Badge>daily schedule</Badge>}
           {r.memory && <Badge tone={r.memory.used ? 'memory' : 'warn'}>{r.memory.used ? 'memory checked' : 'memory missed'}</Badge>}
           <span className="ml-auto text-[12px] text-faint">
             <Stamp at={r.at} />

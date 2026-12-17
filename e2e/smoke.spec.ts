@@ -288,6 +288,11 @@ const LIVE_SIGNAL = {
   sourceUrl: 'https://nsdcindia.org/x', onLabel: '8 Jun 2026', publishedAt: '2026-06-07T18:30:00.000Z', ideaId: 'tender-desk', missed: false,
 };
 
+const LIVE_AUTOMATIONS = [
+  { id: 'outside_cards', enabled: false, maxCardsPerRun: 3, realRunsToday: 0, testsToday: 0, maxRealRunsPerDay: 3, maxTestsPerDay: 10 },
+  { id: 'inside_cards', enabled: false, maxCardsPerRun: 3, realRunsToday: 0, testsToday: 0, maxRealRunsPerDay: 3, maxTestsPerDay: 10 },
+];
+
 interface LiveSeen {
   posts: { url: string; body: Record<string, unknown> }[];
 }
@@ -299,7 +304,7 @@ async function mockLiveRadar(page: Page): Promise<LiveSeen> {
     seen.posts.push({ url: new URL(r.request().url()).pathname, body: (r.request().postDataJSON() ?? {}) as Record<string, unknown> });
   };
   await page.route('**/api/radar/board', (r) => r.fulfill(ok({ ideas: LIVE_IDEAS, signals: [LIVE_SIGNAL], runs: [] })));
-  await page.route('**/api/radar/agents', (r) => r.fulfill(ok({ ready: ['flightdeck-market-scout', 'flightdeck-fit-size', 'flightdeck-proposal', 'flightdeck-win-loss'], missing: [] })));
+  await page.route('**/api/radar/agents', (r) => r.fulfill(ok({ ready: ['flightdeck-market-scout', 'flightdeck-fit-size', 'flightdeck-proposal', 'flightdeck-win-loss', 'flightdeck-card-builder'], missing: [] })));
   await page.route('**/api/radar/memory/status', (r) => r.fulfill(ok({ projects: [{ project: 'alumni', ok: true, current: true, commit: 'abc123' }] })));
   await page.route('**/api/radar/ideas/*/run', (r) => {
     record(r);
@@ -316,6 +321,15 @@ async function mockLiveRadar(page: Page): Promise<LiveSeen> {
     const card = LIVE_IDEAS[0] as Record<string, unknown>;
     return r.fulfill(ok({ idea: { ...card, ...body, sample: false, version: Number(body.version) + 1 } }));
   });
+  await page.route('**/api/radar/automations', (r) => r.fulfill(ok({ automations: LIVE_AUTOMATIONS, schedule: { configured: false, when: 'once a day at 7:00 AM IST' } })));
+  await page.route('**/api/radar/automations/*/test', (r) => {
+    record(r);
+    return r.fulfill(ok({ run: { id: '201', ideaId: null, job: 'build_outside', agent: 'flightdeck-card-builder', status: 'ok', dry: true, automation: 'outside_cards', reply: '{}', at: new Date().toISOString(), result: { cards: [{ title: 'Skill mission bid kit', kind: 'bet' }], skipped: [] } } }));
+  });
+  await page.route('**/api/radar/ideas/*/delete', (r) => {
+    record(r);
+    return r.fulfill(ok({ deleted: new URL(r.request().url()).pathname.split('/')[4] }));
+  });
   await page.route('**/api/radar/scan', (r) => {
     record(r);
     return r.fulfill(ok({ run: { id: '102', ideaId: null, job: 'scan', agent: 'flightdeck-market-scout', status: 'ok', reply: 'The NSDC tender matters most: feed the tender desk.', at: new Date().toISOString() } }));
@@ -328,7 +342,7 @@ test('the live Radar works on the server’s cards: Fit & Size checks project me
   const errors = await open(page, '/opportunity-radar', 'rajiv', '&depth=expert', 'mocked');
   await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
   const panel = page.getByTestId('agents-panel');
-  await expect(panel).toContainText('All 4 agents ready');
+  await expect(panel).toContainText('All 5 agents ready');
   await expect(panel).toContainText('alumni: up to date');
   await expect(page.getByTestId('radar-samples-left')).toContainText('2 cards still have sample numbers');
 
@@ -352,6 +366,50 @@ test('the live Radar works on the server’s cards: Fit & Size checks project me
   await expect(page.getByTestId('radar-last-scan')).toContainText('Market Scout says: The NSDC tender matters most');
   expect(seen.posts[2]?.url).toBe('/api/radar/scan');
   expect(errors).toEqual([]);
+});
+
+test('the live Radar’s automations: a test says what the Card Builder would build; cards can be deleted after a confirm', async ({ page }) => {
+  const seen = await mockLiveRadar(page);
+  const errors = await open(page, '/opportunity-radar', 'rajiv', '', 'mocked');
+  const rows = page.getByTestId('radar-automation');
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId('radar-schedule')).toContainText('not set up yet');
+  const outside = rows.filter({ hasText: 'Build cards from outside signals' });
+  await expect(outside).toHaveAttribute('data-stage', 'untested');
+  await expect(outside.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+  await outside.getByRole('button', { name: 'Test it' }).click();
+  await expect(page.getByText('Test: it would build 1 card')).toBeVisible();
+  expect(seen.posts[seen.posts.length - 1]?.url).toBe('/api/radar/automations/outside_cards/test');
+  await expect(page.getByTestId('activity-list')).toContainText('test');
+
+  const card = page.getByTestId('live-board').getByTestId('idea-card').filter({ hasText: 'Same-day employer desk' });
+  await card.getByRole('button', { name: /^Delete/ }).click();
+  const dialog = page.getByTestId('delete-card');
+  await expect(dialog).toContainText('its agent runs and its history');
+  await dialog.getByRole('button', { name: 'Keep it' }).click();
+  await expect(page.getByTestId('delete-card')).toHaveCount(0);
+  await card.getByRole('button', { name: /^Delete/ }).click();
+  await page.getByTestId('delete-card').getByRole('button', { name: 'Delete the card' }).click();
+  await expect(page.getByTestId('idea-card').filter({ hasText: 'Same-day employer desk' })).toHaveCount(0);
+  expect(seen.posts[seen.posts.length - 1]).toEqual({ url: '/api/radar/ideas/employer-desk/delete', body: { version: 1 } });
+  expect(errors).toEqual([]);
+});
+
+test('chips on the live Radar show their whole text, never cut off with “…”', async ({ page }) => {
+  await mockLiveRadar(page);
+  await open(page, '/opportunity-radar', 'rohan', '', 'mocked');
+  await expect(page.getByTestId('agent-tile')).toHaveCount(6);
+  for (const text of ['Checks project memory first', 'Unconfirmed answers are leads, not facts', 'Sample numbers: set the score to confirm']) {
+    const chip = page.getByText(text, { exact: true }).first();
+    await expect(chip).toBeVisible();
+    const cut = await chip.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(cut, text).toBe(false);
+  }
+  for (const width of [1280, 900, 420]) {
+    await page.setViewportSize({ width, height: 900 });
+    const cut = await page.getByText('Checks project memory first', { exact: true }).first().evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(cut, `at ${width}px`).toBe(false);
+  }
 });
 
 test('the live Radar starts empty: no sample cards or signals, just a way to add real ones', async ({ page }) => {

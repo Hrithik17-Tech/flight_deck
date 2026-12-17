@@ -13,10 +13,20 @@ import { apiCall, type ApiResult } from './api';
 export interface LiveIdea extends Opportunity {
   sample: boolean;
   version: number;
+  /** person: added by hand. agent: built by the Card Builder. */
+  origin: 'person' | 'agent';
 }
 
-export type RunJob = 'memory' | 'size' | 'propose' | 'lesson' | 'scan';
-export type IdeaJob = Exclude<RunJob, 'scan'>;
+export type RunJob = 'memory' | 'size' | 'propose' | 'lesson' | 'scan' | 'build_outside' | 'build_inside';
+export type IdeaJob = 'memory' | 'size' | 'propose' | 'lesson';
+export type AutomationId = 'outside_cards' | 'inside_cards';
+
+/** What a card-building run made (or, for a test, would make) and what it skipped. */
+export interface RunResult {
+  cards: { id?: string; title: string; kind: string }[];
+  skipped: { title: string; reason: string }[];
+  note?: string;
+}
 
 export interface RunMemoryUsed {
   used: true;
@@ -43,7 +53,27 @@ export interface LiveRun {
   task?: string;
   durationMs?: number;
   by?: string;
+  automation?: AutomationId;
+  dry?: boolean;
+  result?: RunResult;
   at: number;
+}
+
+export interface LiveAutomation {
+  id: AutomationId;
+  enabled: boolean;
+  testedAt?: number;
+  maxCardsPerRun: number;
+  realRunsToday: number;
+  testsToday: number;
+  maxRealRunsPerDay: number;
+  maxTestsPerDay: number;
+  lastRun?: LiveRun;
+}
+
+export interface AutomationsView {
+  automations: LiveAutomation[];
+  schedule: { configured: boolean; when: string };
 }
 
 export interface IdeaEvent {
@@ -123,6 +153,7 @@ const IdeaSchema = z.object({
   weeksToProof: z.number(),
   sample: z.boolean(),
   version: z.number().int(),
+  origin: z.enum(['person', 'agent']).default('person'),
 });
 
 const SignalSchema = z.object({
@@ -156,7 +187,7 @@ const MemorySchema = z.union([
 const RunSchema = z.object({
   id: z.string(),
   ideaId: z.string().nullable(),
-  job: z.enum(['memory', 'size', 'propose', 'lesson', 'scan']),
+  job: z.enum(['memory', 'size', 'propose', 'lesson', 'scan', 'build_outside', 'build_inside']),
   agent: z.string().nullable(),
   status: z.enum(['ok', 'error']),
   reply: z.string().optional(),
@@ -166,7 +197,28 @@ const RunSchema = z.object({
   task: z.string().optional(),
   durationMs: z.number().optional(),
   by: z.string().optional(),
+  automation: z.enum(['outside_cards', 'inside_cards']).optional(),
+  dry: z.boolean().optional(),
+  result: z
+    .object({
+      cards: z.array(z.object({ id: z.string().optional(), title: z.string(), kind: z.string() })).default([]),
+      skipped: z.array(z.object({ title: z.string(), reason: z.string() })).default([]),
+      note: z.string().optional(),
+    })
+    .optional(),
   at: time,
+});
+
+const AutomationSchema = z.object({
+  id: z.enum(['outside_cards', 'inside_cards']),
+  enabled: z.boolean(),
+  testedAt: time.optional(),
+  maxCardsPerRun: z.number(),
+  realRunsToday: z.number(),
+  testsToday: z.number(),
+  maxRealRunsPerDay: z.number(),
+  maxTestsPerDay: z.number(),
+  lastRun: z.unknown().optional(),
 });
 
 const EventSchema = z.object({
@@ -275,6 +327,39 @@ export async function runJob(ideaId: string, job: IdeaJob): Promise<ApiResult<Li
 
 export async function runScan(): Promise<ApiResult<LiveRun>> {
   return one(await apiCall<unknown>('/api/radar/scan', { method: 'POST', body: {}, timeoutMs: RUN_TIMEOUT_MS }), 'run', RunSchema, toRun);
+}
+
+export async function deleteIdea(idea: LiveIdea): Promise<ApiResult<{ deleted: string }>> {
+  const r = await ideaCall(`/api/radar/ideas/${encodeURIComponent(idea.id)}/delete`, { version: idea.version });
+  return one(r, 'deleted', z.string(), (deleted: string) => ({ deleted }));
+}
+
+/** The automations and the schedule, checked; a bad last run is dropped, not the automation. */
+export function readAutomations(data: unknown): AutomationsView {
+  const d = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
+  const s = (typeof d.schedule === 'object' && d.schedule !== null ? d.schedule : {}) as Record<string, unknown>;
+  const automations = each(AutomationSchema, d.automations, (a): LiveAutomation => {
+    const { lastRun, testedAt, ...rest } = a;
+    const run = RunSchema.safeParse(lastRun);
+    return { ...rest, ...(testedAt !== undefined ? { testedAt } : {}), ...(run.success ? { lastRun: toRun(run.data) } : {}) };
+  });
+  return { automations, schedule: { configured: s.configured === true, when: typeof s.when === 'string' ? s.when : 'once a day' } };
+}
+
+export async function loadAutomations(): Promise<ApiResult<AutomationsView>> {
+  const r = await apiCall<unknown>('/api/radar/automations');
+  return r.ok ? { ok: true, data: readAutomations(r.data) } : r;
+}
+
+/** Test (dry) or run an automation: the Card Builder can take a minute, after project memory for inside. */
+export async function pressAutomation(id: AutomationId, dry: boolean): Promise<ApiResult<LiveRun>> {
+  const r = await apiCall<unknown>(`/api/radar/automations/${id}/${dry ? 'test' : 'run'}`, { method: 'POST', body: {}, timeoutMs: RUN_TIMEOUT_MS });
+  return one(r, 'run', RunSchema, toRun);
+}
+
+export async function switchAutomation(id: AutomationId, on: boolean): Promise<ApiResult<AutomationsView>> {
+  const r = await apiCall<unknown>(`/api/radar/automations/${id}/switch`, { method: 'POST', body: { on } });
+  return r.ok ? { ok: true, data: readAutomations(r.data) } : r;
 }
 
 export async function addSignal(input: NewSignalInput): Promise<ApiResult<MarketSignal>> {

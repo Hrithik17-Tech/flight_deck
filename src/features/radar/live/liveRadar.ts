@@ -24,6 +24,8 @@ export const JOB_INFO: Readonly<Record<RunJob, JobInfo>> = {
   propose: { label: 'Draft a proposal', who: 'Proposal', does: 'Outlines who it is for, what we offer, why TLE and the first step. A draft for a person to edit and send.', memory: true },
   lesson: { label: 'Write the lesson', who: 'Win/Loss', does: 'Writes what happened, why, and what the next score should learn, from the card’s history.', memory: false },
   scan: { label: 'Ask the Market Scout', who: 'Market Scout', does: 'Reads the open outside signals and says which matter, opportunity or threat, and the card each could feed.', memory: false },
+  build_outside: { label: 'Build cards from outside signals', who: 'Card Builder', does: 'Turns outside signals no card uses yet into spotted cards, each naming the signals it comes from.', memory: false },
+  build_inside: { label: 'Build cards from inside TLE', who: 'Card Builder', does: 'Asks project memory where TLE’s own apps are half-built or slow, then turns that into spotted cards.', memory: true },
 };
 
 /** Stages each job makes sense in, as on the server (flight_deck_backend src/radar/ideaRules.ts). */

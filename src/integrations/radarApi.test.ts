@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setApiToken } from './api';
-import { loadBoard, moveIdea, readBoard, runJob, type LiveIdea } from './radarApi';
+import { deleteIdea, loadBoard, moveIdea, readAutomations, readBoard, runJob, type LiveIdea } from './radarApi';
 
 const wireIdea = {
   id: 'pwdu-kit', title: 'PW Digital University launch kit', plain: 'Get it ready.', kind: 'bet', scout: 'market', stage: 'scored', parked: false,
@@ -43,7 +43,42 @@ describe('reading the live Radar’s board', () => {
   });
 });
 
+describe('reading the automations', () => {
+  it('keeps each automation, its last run and the schedule, and drops a bad last run only', () => {
+    const v = readAutomations({
+      automations: [
+        { id: 'outside_cards', enabled: true, testedAt: '2026-12-16T10:00:00.000Z', maxCardsPerRun: 3, realRunsToday: 1, testsToday: 2, maxRealRunsPerDay: 3, maxTestsPerDay: 10,
+          lastRun: { ...wireRun, ideaId: null, job: 'build_outside', agent: 'flightdeck-card-builder', automation: 'outside_cards', result: { cards: [{ id: 'x-ab12', title: 'X', kind: 'bet' }], skipped: [] } } },
+        { id: 'inside_cards', enabled: false, maxCardsPerRun: 3, realRunsToday: 0, testsToday: 0, maxRealRunsPerDay: 3, maxTestsPerDay: 10, lastRun: { nonsense: true } },
+        { id: 'rocket', enabled: true },
+      ],
+      schedule: { configured: true, when: 'once a day at 7:00 AM IST' },
+    });
+    expect(v.schedule).toEqual({ configured: true, when: 'once a day at 7:00 AM IST' });
+    expect(v.automations.map((a) => a.id)).toEqual(['outside_cards', 'inside_cards']);
+    expect(v.automations[0]).toMatchObject({ testedAt: Date.parse('2026-12-16T10:00:00.000Z'), lastRun: { job: 'build_outside', result: { cards: [{ title: 'X' }] } } });
+    expect(v.automations[1]).not.toHaveProperty('lastRun');
+    expect(v.automations[1]).not.toHaveProperty('testedAt');
+    expect(readAutomations(null)).toEqual({ automations: [], schedule: { configured: false, when: 'once a day' } });
+  });
+
+  it('reads who made a card, a person unless the server says an agent', () => {
+    const [mine, built] = readBoard({ ideas: [wireIdea, { ...wireIdea, id: 'b', origin: 'agent' }] }).ideas;
+    expect(mine?.origin).toBe('person');
+    expect(built?.origin).toBe('agent');
+  });
+});
+
 describe('calling the live Radar', () => {
+  it('deletes a card by its version', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => json({ success: true, data: { deleted: 'pwdu-kit' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const card = readBoard({ ideas: [wireIdea] }).ideas[0] as LiveIdea;
+    expect(await deleteIdea(card)).toEqual({ ok: true, data: { deleted: 'pwdu-kit' } });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/radar/ideas/pwdu-kit/delete');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body))).toEqual({ version: 3 });
+  });
+
   it('loads the board with the sign-in token', async () => {
     const fetchMock = vi.fn(async () => json({ success: true, data: { ideas: [wireIdea], signals: [], runs: [] } }));
     vi.stubGlobal('fetch', fetchMock);

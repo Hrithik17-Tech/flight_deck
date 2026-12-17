@@ -14,6 +14,8 @@ import { KIND_LABEL } from '../wording';
 import { ActivityList } from './ActivityList';
 import { AddSignalModal } from './AddSignalModal';
 import { AgentsPanel } from './AgentsPanel';
+import { AutomationsPanel } from './AutomationsPanel';
+import { DeleteCardModal } from './DeleteCardModal';
 import { CaseFileDrawer } from './CaseFileDrawer';
 import { LiveBoard } from './LiveBoard';
 import { LiveIdeaCard, type CardHandlers } from './LiveIdeaCard';
@@ -21,7 +23,7 @@ import { JOB_INFO, latestRunByIdea, latestSizing } from './liveRadar';
 import { NewIdeaModal } from './NewIdeaModal';
 import { RunNote } from './RunNote';
 import { ScoreModal } from './ScoreModal';
-import { SCAN_KEY, useLiveRadar } from './useLiveRadar';
+import { autoKey, SCAN_KEY, useLiveRadar } from './useLiveRadar';
 
 const KINDS: readonly OpportunityKind[] = ['leak', 'gap', 'bet', 'threat'];
 const anchorOf = (id: string): string => `live-idea-${id}`;
@@ -78,6 +80,7 @@ export function LiveRadarPage() {
   const [kind, setKind] = useState<OpportunityKind>('leak');
   const [scoringId, setScoringId] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [addingIdea, setAddingIdea] = useState(false);
   const [addingSignal, setAddingSignal] = useState(false);
   const jump = useJumpToCard(radar.ideas, setKind);
@@ -86,7 +89,11 @@ export function LiveRadarPage() {
   const lastScan = radar.runs.find((r) => r.job === 'scan');
   const blips = useMemo(() => layoutBlips(scopeInputs(radar.ranked, radar.signals)), [radar.ranked, radar.signals]);
   const boardIds = useMemo(() => new Set(radar.board.map((o) => o.id)), [radar.board]);
-  const handlers: CardHandlers = useMemo(() => ({ run: radar.run, openScore: (i) => setScoringId(i.id), openCase: (i) => setCaseId(i.id) }), [radar.run]);
+  const handlers: CardHandlers = useMemo(
+    () => ({ run: radar.run, openScore: (i) => setScoringId(i.id), openCase: (i) => setCaseId(i.id), openDelete: (i) => setDeleteId(i.id) }),
+    [radar.run],
+  );
+  const deleting = radar.ideas.find((i) => i.id === deleteId) ?? null;
   const scoring = radar.ideas.find((i) => i.id === scoringId) ?? null;
   const sizing = scoring ? latestSizing(radar.runs, scoring.id) : undefined;
   const caseIdea = radar.ideas.find((i) => i.id === caseId) ?? null;
@@ -143,6 +150,14 @@ export function LiveRadarPage() {
         <AgentsPanel />
       </Section>
 
+      <Section
+        id="radar-live-automations"
+        title="Radar automations"
+        subtitle="Agents build new cards on their own: from outside signals, and from what project memory finds inside TLE’s apps. Test one, then switch it on or run it now. Every card it makes starts as spotted, for a person to check."
+      >
+        <AutomationsPanel view={radar.automations} busy={(id) => radar.busy.has(autoKey(id))} press={radar.pressAutomation} switchTo={radar.switchAutomation} />
+      </Section>
+
       <Section title="This month’s board" subtitle="The three best-ranked scored cards. Pick one to build it in two weeks; park one to keep it for next month.">
         <LiveBoard ranked={radar.ranked} board={radar.board} latest={latest} busy={radar.busy} handlers={handlers} move={radar.move} park={radar.park} />
       </Section>
@@ -158,7 +173,7 @@ export function LiveRadarPage() {
           <EmptyState
             icon={<Plus size={22} />}
             title="No cards yet"
-            body={<span data-testid="radar-no-cards">The live Radar starts empty: only real ideas go here. Add one, size it with Fit & Size, then set its score. The sample cards are in “Understand this module”.</span>}
+            body={<span data-testid="radar-no-cards">The live Radar starts empty: only real ideas go here. Add one yourself, or let a Radar automation build them from outside signals or from inside TLE. The sample cards are in “Understand this module”.</span>}
             action={<Button variant="primary" icon={<Plus size={15} />} onClick={() => setAddingIdea(true)}>Add the first card</Button>}
           />
         ) : (
@@ -209,6 +224,7 @@ export function LiveRadarPage() {
       </Section>
 
       <ScoreModal idea={scoring} {...(sizing ? { sizing } : {})} onClose={() => setScoringId(null)} onSave={radar.score} />
+      <DeleteCardModal idea={deleting} onClose={() => setDeleteId(null)} onDelete={radar.remove} />
       <CaseFileDrawer idea={caseIdea} {...(caseIdea && latest.get(caseIdea.id) ? { latestRunId: latest.get(caseIdea.id)?.id } : {})} onClose={() => setCaseId(null)} />
       <NewIdeaModal open={addingIdea} onClose={() => setAddingIdea(false)} onCreate={radar.create} />
       <AddSignalModal open={addingSignal} ideas={radar.ideas} onClose={() => setAddingSignal(false)} onAdd={radar.addSignal} />

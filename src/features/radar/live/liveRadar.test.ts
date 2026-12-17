@@ -7,7 +7,7 @@ const run = (over: Partial<LiveRun>): LiveRun => ({ id: '1', ideaId: 'a', job: '
 
 const idea = (over: Partial<LiveIdea> = {}): LiveIdea => ({
   id: 'a', title: 'A', plain: '', kind: 'leak', scout: 'product', stage: 'scored', signals: [], extraEnrolmentsPerMonth: 1, hoursSavedPerMonth: 0,
-  confidence: 'hunch', risk: 'low', buildPeopleDays: 1, runCostPerYear: 0, weeksToProof: 2, sample: true, version: 1, ...over,
+  confidence: 'hunch', risk: 'low', buildPeopleDays: 1, runCostPerYear: 0, weeksToProof: 2, sample: true, version: 1, origin: 'person', ...over,
 });
 
 describe('the live Radar’s jobs per card', () => {
