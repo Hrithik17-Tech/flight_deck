@@ -56,6 +56,8 @@ export const SCREENS: readonly ScreenAccess[] = [
 export const OPPORTUNITY_RADAR_PATH = '/opportunity-radar';
 /** "Understand this module": the walkthrough on sample data, under the live Radar. */
 export const OPPORTUNITY_RADAR_UNDERSTAND_PATH = `${OPPORTUNITY_RADAR_PATH}/understand`;
+/** Business context: subject experts teach the Radar's agents how TLE works. */
+export const OPPORTUNITY_RADAR_CONTEXT_PATH = `${OPPORTUNITY_RADAR_PATH}/context`;
 export const SUPER_ADMIN_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH];
 
 /** Lower-case, no query or hash, single slashes, no trailing slash. The router ignores case, so the gate must too. */

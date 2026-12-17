@@ -1,4 +1,4 @@
-import { normalizePath, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../domain/screens';
+import { normalizePath, OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../domain/screens';
 
 /**
  * Simple view: a short, plain guide at the top of every screen, for people who are not technical.
@@ -119,6 +119,12 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
     what: 'The live Radar: new work that grows TLE, with every card and agent answer saved.',
     steps: ['Press a job on a card: Fit & Size sizes it, Proposal drafts, Win/Loss writes the lesson. Fit & Size and Proposal check the team’s project memory first.', 'Agents suggest; you set the score and pick from this month’s three best cards.', 'New here? “Understand this module” walks through it all on sample data.'],
     words: [['Project memory', 'the team’s map of TLE’s code: it says what already exists, so a first version reuses it.'], ['Sample numbers', 'starter scores nobody has confirmed yet. Setting the score replaces them.'], ['Case file', 'everything agents and people did on one card.']],
+  },
+  {
+    path: OPPORTUNITY_RADAR_CONTEXT_PATH,
+    what: 'Teach the Radar’s agents how TLE works: what it is, how it runs, what we want to improve.',
+    steps: ['Drop in documents you already have, or write a note: answer one topic question at a time.', 'Pin the basics (what TLE is, this year’s goals) so every agent job gets them.', 'Type a card’s title to see exactly what an agent would be told.'],
+    words: [['Pinned', 'given to every agent job, whatever the card.'], ['Topic', 'the part of the business a note or file explains; it helps agents find it.']],
   },
   {
     path: OPPORTUNITY_RADAR_UNDERSTAND_PATH,

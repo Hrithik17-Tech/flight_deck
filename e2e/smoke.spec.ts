@@ -7,6 +7,9 @@ interface Seen {
   memoryAsks: { agent: string; ideas: { title: string }[]; task?: string }[];
 }
 
+/** File contents for setInputFiles (the e2e config has no Node types, so Buffer is reached through globalThis). */
+const fileBytes = (text: string) => (globalThis as unknown as { Buffer: { from(s: string): never } }).Buffer.from(text);
+
 /** The Opportunity Radar's walkthrough on sample data ("Understand this module"). */
 const UNDERSTAND = '/opportunity-radar/understand';
 
@@ -98,6 +101,7 @@ const ROUTES: [string, string][] = [
   ['/roadmap', 'rajiv'],
   ['/opportunity-radar', 'rohan'],
   ['/opportunity-radar/understand', 'rohan'],
+  ['/opportunity-radar/context', 'rohan'],
 ];
 
 test('every screen renders with a heading and no errors', async ({ page }) => {
@@ -410,6 +414,59 @@ test('chips on the live Radar show their whole text, never cut off with “…�
     const cut = await page.getByText('Checks project memory first', { exact: true }).first().evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     expect(cut, `at ${width}px`).toBe(false);
   }
+});
+
+test('business context: experts drop in files and notes, pin the basics, and see what an agent would be told', async ({ page }) => {
+  const posts: { url: string; type: string; body: string }[] = [];
+  const src = (over: Record<string, unknown>) => ({ kind: 'file', pinned: false, textChars: 1200, chunks: 1, truncated: false, masked: 0, version: 1, by: 'superadmin', createdAt: '2026-12-17T10:00:00.000Z', updatedAt: '2026-12-17T10:00:00.000Z', ...over });
+  let sources: Record<string, unknown>[] = [];
+  const totals = () => ({ sources: sources.length, chars: 0, byTopic: sources.reduce<Record<string, number>>((m, x) => ({ ...m, [String(x.topic)]: (m[String(x.topic)] ?? 0) + 1 }), {}) });
+  await page.route('**/api/radar/context', (r) => r.fulfill(ok({ sources, totals: totals(), limits: { maxFileMb: 10, maxFiles: 8, types: ['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'txt', 'md', 'json', 'html'] } })));
+  await page.route('**/api/radar/context/files', (r) => {
+    posts.push({ url: '/files', type: r.request().headers()['content-type'] ?? '', body: r.request().postData() ?? '' });
+    sources = [...sources, src({ id: '1', title: 'Employer playbook', topic: 'offer', fileName: 'Employer playbook.docx', fileType: 'docx', sizeBytes: 4096 })];
+    return r.fulfill(ok({ added: [sources[0]], failed: [{ fileName: 'photo.png', reason: 'Can’t read this kind of file.' }] }));
+  });
+  await page.route('**/api/radar/context/notes', (r) => {
+    posts.push({ url: '/notes', type: r.request().headers()['content-type'] ?? '', body: r.request().postData() ?? '' });
+    sources = [src({ id: '2', kind: 'note', title: 'What does TLE do, in two sentences?', topic: 'business', pinned: true }), ...sources];
+    return r.fulfill(ok({ source: sources[0] }));
+  });
+  await page.route('**/api/radar/context/preview*', (r) => r.fulfill(ok({ text: '[What TLE is · What does TLE do] TLE runs work-integrated degrees.', sources: [{ id: '2', title: 'What does TLE do, in two sentences?', topic: 'business' }], chars: 70 })));
+  const errors = await open(page, '/opportunity-radar/context', 'rohan', '', 'mocked');
+  await expect(page.locator('main h1').first()).toHaveText('Teach the agents how TLE works');
+  await expect(page.getByTestId('context-summary')).toContainText('know nothing about the business yet');
+  await expect(page.getByTestId('context-topic')).toHaveCount(8);
+
+  await page.getByTestId('context-file-input').setInputFiles([
+    { name: 'Employer playbook.docx', mimeType: 'application/octet-stream', buffer: fileBytes('PK fake docx') },
+    { name: 'photo.png', mimeType: 'image/png', buffer: fileBytes('png') },
+  ]);
+  await expect(page.getByText('can’t be read')).toBeVisible();
+  await page.getByTestId('context-upload-topic').selectOption('offer');
+  await page.getByRole('button', { name: 'Add 1 file' }).click();
+  await expect(page.getByTestId('context-source')).toHaveCount(1);
+  expect(posts[0]?.type).toContain('multipart/form-data');
+  expect(posts[0]?.body).toContain('name="topic"\r\n\r\noffer');
+  expect(posts[0]?.body).toContain('filename="Employer playbook.docx"');
+  expect(posts[0]?.body).not.toContain('photo.png');
+  await expect(page.getByTestId('context-topic').filter({ hasText: 'Programmes and products' })).toHaveAttribute('data-count', '1');
+
+  await page.getByTestId('context-topic').filter({ hasText: 'What TLE is' }).getByRole('button', { name: 'Answer this' }).click();
+  const note = page.getByTestId('context-note-form');
+  await expect(note.getByLabel('Title')).toHaveValue('What does TLE do, in two sentences?');
+  await note.getByLabel('What should the agents know?').fill('TLE runs work-integrated degrees with partner universities and employers.');
+  await note.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('context-source')).toHaveCount(2);
+  expect(JSON.parse(posts[1]?.body ?? '{}')).toMatchObject({ topic: 'business', pinned: true, title: 'What does TLE do, in two sentences?' });
+
+  await page.getByTestId('context-preview').getByLabel('A card or idea').fill('Same-day employer desk');
+  await page.getByRole('button', { name: 'See what an agent gets' }).click();
+  await expect(page.getByTestId('context-preview-result')).toContainText('TLE runs work-integrated degrees');
+  await page.getByTestId('context-back').click();
+  await expect(page.locator('main h1').first()).toHaveText('New work that grows TLE');
+  await expect(page.getByTestId('radar-context-link')).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('the live Radar starts empty: no sample cards or signals, just a way to add real ones', async ({ page }) => {

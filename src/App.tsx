@@ -22,7 +22,8 @@ import { RoadmapPage } from './features/roadmap/RoadmapPage';
 import { RulesPage } from './features/rules/RulesPage';
 import { ScoreboardPage } from './features/scoreboard/ScoreboardPage';
 import { WelcomePage } from './features/welcome/WelcomePage';
-import { OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from './domain/screens';
+import { OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from './domain/screens';
+import { ContextPage } from './features/radar/context/ContextPage';
 import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
 
@@ -56,6 +57,7 @@ export function App() {
             {/* Super admin only: ScreenGate closes it to every other account, and the API refuses its calls. */}
             <Route path={OPPORTUNITY_RADAR_PATH} element={<LiveRadarPage />} />
             <Route path={OPPORTUNITY_RADAR_UNDERSTAND_PATH} element={<RadarUnderstandPage />} />
+            <Route path={OPPORTUNITY_RADAR_CONTEXT_PATH} element={<ContextPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </AppShell>

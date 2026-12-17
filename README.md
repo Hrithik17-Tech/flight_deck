@@ -85,6 +85,12 @@ half-built or slow, then the Card Builder turns that into cards. Test one (build
 cards say so; a person checks, sizes or **Delete**s each one (delete asks first and can't be undone; a deleted
 card is remembered, so the automations never suggest it again, and each outside signal is read only once).
 
+**Business context** (`#/opportunity-radar/context`, button on the Radar's header) is where subject experts
+teach the agents how TLE works: drop in files (PDF, Word, PowerPoint, Excel, CSV, text, Markdown, JSON, HTML;
+up to 8 at a time, 10 MB each) or write notes, under eight topics that make up the agents' picture of the
+business. Pin the basics so every agent job gets them; type a card's title to see exactly what an agent would
+be told. Each agent answer shows which business context it used.
+
 **Understand this module** (`#/opportunity-radar/understand`) opens the walkthrough on sample data (every
 sample card and signal lives only there): the radar,
 the growth crew, Radar automations, the loop, how the score works and the scouts' rules. Nothing there is saved.

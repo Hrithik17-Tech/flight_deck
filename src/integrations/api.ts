@@ -35,6 +35,8 @@ const DEFAULT_TIMEOUT_MS = 75_000;
 interface CallOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
+  /** A form upload (files): sent as multipart, with the browser setting its own Content-Type. */
+  form?: FormData;
   fetchImpl?: Fetch;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -47,17 +49,17 @@ const failure = (status: number, code: string, message: string): ApiResult<never
  * in means the sign-in ended, and the auth store is told.
  */
 export async function apiCall<T>(path: string, opts: CallOptions = {}): Promise<ApiResult<T>> {
-  const { method = 'GET', body, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, signal } = opts;
+  const { method = 'GET', body, form, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, signal } = opts;
   const sentToken = token;
   let res: Response;
   try {
     res = await fetchImpl(apiUrl(path), {
       method,
       headers: {
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(body !== undefined && !form ? { 'Content-Type': 'application/json' } : {}),
         ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
       },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(form ? { body: form } : body !== undefined ? { body: JSON.stringify(body) } : {}),
       signal: either(signal, timeoutMs),
     });
   } catch (e) {

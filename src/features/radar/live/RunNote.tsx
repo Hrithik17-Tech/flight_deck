@@ -50,6 +50,17 @@ function resultText(run: LiveRun): string {
   return `${made}${skipped}`;
 }
 
+/** Which business context the agent was given (from the Radar's business context page). */
+function ContextLine({ run }: { run: LiveRun }) {
+  const titles = run.context?.sources.map((s) => s.title) ?? [];
+  if (titles.length === 0) return null;
+  return (
+    <span className="mt-0.5 block text-[12px] text-muted" data-testid="run-context">
+      Used business context: {titles.join(', ')}.
+    </span>
+  );
+}
+
 /** One run's answer: the agent's reply, what project memory said, or why it failed. */
 export function RunNote({ run, compact }: { run: LiveRun; compact?: boolean }) {
   const expert = useExpert();
@@ -66,6 +77,7 @@ export function RunNote({ run, compact }: { run: LiveRun; compact?: boolean }) {
       <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,var(--warn)_12%,transparent)] px-2.5 py-1.5 text-[12.5px] text-warn-ink" data-testid="run-note">
         {who} didn’t answer: {run.error}
         <MemoryLine memory={run.memory} alone={run.job === 'memory'} />
+        <ContextLine run={run} />
         {meta}
       </div>
     );
@@ -76,6 +88,7 @@ export function RunNote({ run, compact }: { run: LiveRun; compact?: boolean }) {
       <span className="font-semibold text-ink">{run.job === 'memory' ? 'Project memory says:' : `${who} says:`}</span>{' '}
       <span className={compact ? 'line-clamp-4' : 'whitespace-pre-line'}>{text}</span>
       <MemoryLine memory={run.memory} alone={run.job === 'memory'} />
+      <ContextLine run={run} />
       {meta}
     </div>
   );

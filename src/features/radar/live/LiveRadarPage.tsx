@@ -1,6 +1,6 @@
-import { BookOpen, Loader2, Newspaper, Plus, Radar, RefreshCw, Telescope } from 'lucide-react';
+import { BookMarked, BookOpen, Loader2, Newspaper, Plus, Radar, RefreshCw, Telescope } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../../domain/screens';
+import { OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../../domain/screens';
 import type { OpportunityKind } from '../../../domain/opportunity';
 import { layoutBlips, scopeInputs } from '../../../domain/radarScope';
 import type { LiveIdea } from '../../../integrations/radarApi';
@@ -111,6 +111,9 @@ export function LiveRadarPage() {
       actions={
         <>
           <UnderstandButton />
+          <LinkButton to={OPPORTUNITY_RADAR_CONTEXT_PATH} icon={<BookMarked size={15} />} data-testid="radar-context-link">
+            Business context
+          </LinkButton>
           {radar.load.status === 'ready' && <Button variant="primary" icon={<Plus size={15} />} onClick={() => setAddingIdea(true)}>New idea</Button>}
           <Button variant="ghost" icon={<RefreshCw size={15} />} onClick={radar.reload} aria-label="Reload the board">Reload</Button>
         </>

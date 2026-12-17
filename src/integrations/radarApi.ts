@@ -56,6 +56,8 @@ export interface LiveRun {
   automation?: AutomationId;
   dry?: boolean;
   result?: RunResult;
+  /** The business context the agent was given, if any. */
+  context?: { sources: { id: string; title: string; topic: string }[]; chars: number };
   at: number;
 }
 
@@ -206,6 +208,7 @@ const RunSchema = z.object({
       note: z.string().optional(),
     })
     .optional(),
+  context: z.object({ sources: z.array(z.object({ id: z.string(), title: z.string(), topic: z.string() })).default([]), chars: z.number().default(0) }).optional(),
   at: time,
 });
 
