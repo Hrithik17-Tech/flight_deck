@@ -5,3 +5,7 @@ test-results
 playwright-report
 *.tsbuildinfo
 .screens
+.memsearch
+.env
+.env.*
+!.env.example

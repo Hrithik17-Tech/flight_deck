@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ACTIONS, AUTOMATION_CATALOG, actionById, seedAutomations, TRIGGERS } from '../data/automations';
 import { NPC_FOR_ROLE, personaById } from '../data/people';
 import { buildScenario } from '../data/scenario';
-import { askLevel, clockFires, createRights, modesFor, runsToday, sentence } from './automations';
+import { askLevel, automationStage, clockFires, createRights, modesFor, runsToday, sentence, STAGE_LABEL } from './automations';
 import { createAutomation, fireAutomation, setAutomationStatus, type AutomationDraft } from './engine/automations';
 import { advanceTo } from './engine/tick';
 import { DEFAULT_PERMISSIONS } from './roles';
@@ -122,14 +122,21 @@ describe('the engine', () => {
     expect(out.toast?.body).toMatch(/joins in Phase 2/);
   });
 
-  it('needs a dry run before it can be switched on, then runs for real', () => {
-    let s = createAutomation(buildScenario('pilot'), who('farah'), draft(), AUTOMATION_CATALOG).state;
+  it('needs a test before it can be switched on, then runs for real', () => {
+    const saved = createAutomation(buildScenario('pilot'), who('farah'), draft(), AUTOMATION_CATALOG);
+    expect(saved.toast).toEqual(expect.objectContaining({ title: 'Automation saved', body: expect.stringMatching(/^Test it once/) }));
+    let s = saved.state;
     const id = s.automations[0].id;
-    expect(setAutomationStatus(s, who('farah'), id, 'on').toast?.body).toMatch(/dry run first/);
-    s = fireAutomation(s, id, who('farah')).state;
-    expect(s.automations[0].runs[0]).toEqual(expect.objectContaining({ dry: true, result: 'would' }));
+    expect(automationStage(s.automations[0])).toBe('fresh');
+    expect(setAutomationStatus(s, who('farah'), id, 'on').toast?.body).toMatch(/test it once first/i);
+    const tested = fireAutomation(s, id, who('farah'));
+    expect(tested.toast?.title).toBe('Test done');
+    s = tested.state;
+    expect(s.automations[0].runs[0]).toEqual(expect.objectContaining({ dry: true, result: 'would', text: expect.stringMatching(/^Test \(.*Nothing was changed\.$/) }));
+    expect(automationStage(s.automations[0])).toBe('tested');
     s = setAutomationStatus(s, who('farah'), id, 'on').state;
     expect(s.automations[0].status).toBe('on');
+    expect(automationStage(s.automations[0])).toBe('on');
     s = fireAutomation(s, id, who('farah')).state;
     expect(s.automations[0].runs[0]).toEqual(expect.objectContaining({ dry: false, result: 'done' }));
   });
@@ -193,5 +200,14 @@ describe('the engine', () => {
     const before = s0.automations.find((a) => a.id === 'auto-nightly-rerun')!.runs.length;
     const s = advanceTo(s0, s0.now + 20 * HOUR, NPC_FOR_ROLE);
     expect(s.automations.find((a) => a.id === 'auto-nightly-rerun')!.runs.length).toBe(before + 1);
+  });
+});
+
+describe('the words people see for an automation’s stage', () => {
+  it('reads the same on every automations screen: not on yet, tested, on, paused', () => {
+    expect(STAGE_LABEL).toEqual({ fresh: 'Not on yet', tested: 'Tested', on: 'On', paused: 'Paused' });
+    expect(automationStage({ status: 'trial', runs: [] })).toBe('fresh');
+    expect(automationStage({ status: 'trial', runs: [], dryRunAt: 1 })).toBe('tested');
+    expect(automationStage({ status: 'paused', runs: [], dryRunAt: 1 })).toBe('paused');
   });
 });

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
 
@@ -43,6 +43,8 @@ const SIZES = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl'
 export function Modal({ open, onClose, title, subtitle, icon, children, footer, size = 'md' }: ModalProps) {
   useEscape(open, onClose);
   const ref = useFocusOnOpen(open);
+  // The title names the dialog, so screen readers announce what opened.
+  const titleId = useId();
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -52,6 +54,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
             ref={ref}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={titleId}
             tabIndex={-1}
             className={cn('relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-pop outline-none sm:rounded-3xl', SIZES[size])}
             initial={{ y: 24, scale: 0.98, opacity: 0 }}
@@ -62,7 +65,7 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
             <div className="flex items-start gap-3 border-b border-line px-6 py-4">
               {icon && <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-3">{icon}</div>}
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-xl font-bold leading-tight text-ink">{title}</h2>
+                <h2 id={titleId} className="font-display text-xl font-bold leading-tight text-ink">{title}</h2>
                 {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
               </div>
               <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-muted hover:bg-surface-3 hover:text-ink">
@@ -92,6 +95,8 @@ export interface DrawerProps {
 export function Drawer({ open, onClose, title, subtitle, children, footer, width = 480 }: DrawerProps) {
   useEscape(open, onClose);
   const ref = useFocusOnOpen(open);
+  // The title names the dialog, so screen readers announce what opened.
+  const titleId = useId();
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -101,6 +106,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
             ref={ref}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={titleId}
             tabIndex={-1}
             className="absolute inset-y-0 right-0 flex w-full flex-col border-l border-line bg-surface shadow-pop outline-none"
             style={{ maxWidth: width }}
@@ -111,7 +117,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
           >
             <div className="flex items-start gap-3 border-b border-line px-5 py-4">
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-lg font-bold leading-tight text-ink">{title}</h2>
+                <h2 id={titleId} className="font-display text-lg font-bold leading-tight text-ink">{title}</h2>
                 {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
               </div>
               <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-muted hover:bg-surface-3 hover:text-ink">

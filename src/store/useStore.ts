@@ -60,7 +60,10 @@ export interface ClockState {
 
 export interface StoreActions {
   // session
+  /** Sit in another seat. Ignored while the seat is locked by sign-in. */
   setPersona: (id: string) => void;
+  /** Sign-in holds a normal account in its own seat (id); null frees it (super admin, or signed out). */
+  lockSeat: (id: string | null) => void;
   setEra: (era: Era) => void;
   resetDemo: () => void;
   setTheme: (t: ThemePref) => void;
@@ -124,6 +127,8 @@ export interface StoreActions {
 export interface AppState {
   sim: SimState;
   personaId: string;
+  /** The seat sign-in holds this person in, or null when they may switch (the super admin). */
+  seatLock: string | null;
   prefs: Prefs;
   clock: ClockState;
   missionsDone: string[];
@@ -212,6 +217,7 @@ export const useStore = create<AppState>()((set, get) => {
   return {
     sim: initialSim,
     personaId: linkPersona ?? saved?.personaId ?? DEFAULT_PERSONA_ID,
+    seatLock: null,
     prefs,
     clock: { playing: true, perSecond: SPEEDS[0].perSecond },
     missionsDone: saved?.missionsDone ?? [],
@@ -220,8 +226,13 @@ export const useStore = create<AppState>()((set, get) => {
     nightReportOpen: false,
     actions: {
       setPersona: (id) => {
-        if (!personaById(id)) return;
+        const { seatLock } = get();
+        if (!personaById(id) || (seatLock !== null && id !== seatLock)) return;
         set({ personaId: id });
+      },
+      lockSeat: (id) => {
+        if (id !== null && !personaById(id)) return;
+        set(id === null ? { seatLock: null } : { seatLock: id, personaId: id });
       },
       setEra: (era) => {
         set({ sim: buildScenario(era), clock: { ...get().clock, fastForwardTo: undefined } });

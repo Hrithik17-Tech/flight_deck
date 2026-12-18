@@ -1,4 +1,4 @@
-import { longestPathMatch } from '../../domain/screens';
+import { longestPathMatch, OPPORTUNITY_RADAR_PATH } from '../../domain/screens';
 
 /**
  * Expert view: how each screen works in the real build. Kept to what the Blueprint, the KG
@@ -111,7 +111,7 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
     runsOn: 'Rules live in Flight Control’s versioned configuration. Events arrive through EventBridge: CodePipeline stages, CloudWatch alarms, scan reports, FlightDeck’s own events, and EventBridge Scheduler for clock triggers.',
     data: 'Automation = trigger + scope (project, environment) + one catalogue command + mode + who is told + daily cap + owner, snapshotted when saved; every run is kept.',
     messages: 'A matching event becomes a HANDOFF to the agent that owns the command; it READBACKs, acts or raises a COMMAND for approval, then DONE. Messenger posts to Google Chat with the Undo.',
-    rules: 'Level from the catalogue; L1 needs the environment’s switch permission; L4 never; dry run before on; daily cap; an automation never fires on the event its own action caused.',
+    rules: 'Level from the catalogue; L1 needs the environment’s switch permission; L4 never; a test (dry run) before on; daily cap; an automation never fires on the event its own action caused.',
   },
   {
     path: '/audit',
@@ -133,6 +133,13 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
     data: 'Retirement plan per tool: Connect → Co-pilot → Own the record → Retire.',
     messages: 'Each gap this version fills links to the screen that shows it.',
     rules: 'Pilot fence: screens, APIs and queries only, with no new tables or columns.',
+  },
+  {
+    path: OPPORTUNITY_RADAR_PATH,
+    runsOn: 'Three scouts: Work Discovery reads TDRF, JIRA and Mochi; product scouts run read-only SQL (Digivarsity Q1–Q9) on a replica; the Market Scout reads public sources (M1–M9) on a schedule, as Radar automations that are tested before they go on. AI steps are agents in TLE’s Open WebUI (radarAgents.json, synced by npm run agents:sync on FlightDeck’s API), reached through FlightDeck’s API (flight_deck_backend, super admin only) so no key ever reaches the browser. Before Fit & Size and Proposal get a job, the API asks the team’s project memory (a code knowledge graph of TLE’s projects: alumni and trainers_portal_android) with the Radar’s own key, tagged RADAR-<card>; answers marked unconfirmed reach the agent as leads, not facts. Flight Control’s steps use no AI.',
+    data: 'Inside: totals only, groups under 5 hidden. Outside: signal cards with source link and date (real public news in this demo); scores are samples.',
+    messages: 'Each board pick becomes a normal FlightDeck request with every gate; the 30-day result goes to the Auditor.',
+    rules: 'Rank = (value × confidence × risk factor − first-year cost) ÷ weeks to proof; threats count enrolments at risk; money with no Finance line is not counted. Radar layout is pure (domain/radarScope.ts). Radar automations (domain/radarAutomations.ts) are separate from Tech’s: a test (dry run) first, switch on after one, Simple view offers one next step per row, “ask” keeps the approval, daily cap, board seats and pipeline owner manage. Super admin only: the menu shows it to the super admin alone, the page refuses everyone else, and the API refuses its agent and memory calls to any other sign-in.',
   },
 ];
 

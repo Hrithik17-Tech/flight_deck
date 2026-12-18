@@ -5,7 +5,7 @@ import { PLAYABLE } from '../../data/people';
 import { missionsFor } from '../../domain/missions';
 import { ROLES } from '../../domain/roles';
 import type { Permission, Persona, Role } from '../../domain/types';
-import { useActions, usePersona } from '../../store/hooks';
+import { useActions, useCanSwitchSeat, usePersona } from '../../store/hooks';
 import { useStore } from '../../store/useStore';
 import { PersonAvatar } from '../../ui/Avatar';
 import { cn } from '../../ui/cn';
@@ -17,16 +17,20 @@ function firstMission(p: Persona, perms: Record<Role, Permission[]>): string {
   return missionsFor(p.role, perms).find((m) => m.role === p.role)?.title ?? 'Skip a night';
 }
 
-function SeatCard({ p, current, group, onPick }: { p: Persona; current: boolean; group: SeatGroup; onPick: (p: Persona) => void }) {
+function SeatCard({ p, current, group, onPick, locked }: { p: Persona; current: boolean; group: SeatGroup; onPick: (p: Persona) => void; locked: boolean }) {
   const perms = useStore((st) => st.sim.perms);
+  const disabled = locked && !current;
   return (
     <button
       type="button"
       onClick={() => onPick(p)}
       aria-pressed={current}
+      disabled={disabled}
+      title={disabled ? 'Your sign-in sets your seat. Only the super admin switches seats.' : undefined}
       className={cn(
         'group relative flex h-full w-full flex-col rounded-2xl border bg-surface p-3.5 text-left shadow-card transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-pop',
         current ? 'border-accent ring-2 ring-[color-mix(in_srgb,var(--accent)_35%,transparent)]' : 'border-line hover:border-line-2',
+        disabled && 'cursor-default opacity-70 hover:translate-y-0 hover:shadow-card',
       )}
     >
       <span className="mb-2.5 inline-flex items-center gap-1.5 text-[11px] font-bold tracking-widest text-muted uppercase">
@@ -43,7 +47,7 @@ function SeatCard({ p, current, group, onPick }: { p: Persona; current: boolean;
           <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-bold text-ink">
             <Check size={12} /> You
           </span>
-        ) : (
+        ) : disabled ? null : (
           <ArrowRight size={16} className="text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-ink" aria-hidden="true" />
         )}
       </span>
@@ -59,6 +63,7 @@ function SeatCard({ p, current, group, onPick }: { p: Persona; current: boolean;
 export function SeatPicker() {
   const persona = usePersona();
   const { setPersona } = useActions();
+  const locked = !useCanSwitchSeat();
   const navigate = useNavigate();
   const reveal = useReveal();
   const pick = (p: Persona) => {
@@ -70,17 +75,18 @@ export function SeatPicker() {
       <motion.div {...reveal} className="mb-6 max-w-[70ch]">
         <div className="text-[12px] font-bold tracking-[0.12em] text-accent uppercase">Multi-role access</div>
         <h2 id="seats-title" className="mt-1 font-display text-[clamp(26px,3.2vw,40px)] leading-[1.05] font-extrabold tracking-[-0.02em] text-ink">
-          Pick your seat.
+          {locked ? 'Eleven seats. Yours is set.' : 'Pick your seat.'}
         </h2>
         <p className="mt-2 text-[15.5px] text-muted">
-          Eleven roles, one app. Each sees what its lane needs and nothing it shouldn’t: builders can’t see the hidden tests, testers can’t see the builder’s prompts, and nobody approves their own work. Switch any time from the top bar.
+          Eleven roles, one app. Each sees what its lane needs and nothing it shouldn’t: builders can’t see the hidden tests, testers can’t see the builder’s prompts, and nobody approves their own work.{' '}
+          {locked ? 'Your sign-in puts you in your own seat; the others are here so you know who does what.' : 'As super admin, switch any time from the top bar.'}
         </p>
       </motion.div>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {SEAT_GROUPS.flatMap((g) =>
           PLAYABLE.filter((p) => g.roles.includes(p.role)).map((p) => (
             <li key={p.id} className="min-w-0">
-              <SeatCard p={p} group={g} current={p.id === persona.id} onPick={pick} />
+              <SeatCard p={p} group={g} current={p.id === persona.id} onPick={pick} locked={locked} />
             </li>
           )),
         )}

@@ -1,4 +1,4 @@
-import { normalizePath } from '../../domain/screens';
+import { normalizePath, OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH } from '../../domain/screens';
 
 /**
  * Simple view: a short, plain guide at the top of every screen, for people who are not technical.
@@ -96,8 +96,8 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
   {
     path: '/automations',
     what: 'Let agents do routine jobs on their own, like rolling back a broken test build.',
-    steps: ['See which automations are on, and what each one did.', 'Make a new one: pick when, what, and who hears about it.', 'Try it as a dry run first. It changes nothing until you switch it on.'],
-    words: [['Automation', 'a rule a person writes once: “when this happens, do that”.'], ['Dry run', 'a rehearsal: it says what it would do, and does nothing.']],
+    steps: ['See which automations are on, and what each one did.', 'Make a new one: pick when, what, and who hears about it.', 'Test it first. It changes nothing until you switch it on.'],
+    words: [['Automation', 'a rule a person writes once: “when this happens, do that”.'], ['Test', 'a rehearsal: it says what it would do, and does nothing.']],
   },
   {
     path: '/audit',
@@ -113,6 +113,24 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
     path: '/roadmap',
     what: 'How the pipeline grows from one pilot to one app for the whole company.',
     steps: ['Four phases, from working next to TDRF and JIRA to replacing them.', 'Other departments join once their own pipeline is measured.', 'The folded parts list the details for each phase.'],
+  },
+  {
+    path: OPPORTUNITY_RADAR_PATH,
+    what: 'Agents find new work for TLE; you decide what is worth building.',
+    steps: ['Turn on autopilot: each morning the agents read the news and TLE’s own apps for ideas.', 'Check the new ideas: size the good ones, drop the rest.', 'Pick from the best ideas to build them.'],
+    words: [['Autopilot', 'the agents looking for new work on their own, every morning.'], ['Size it', 'an agent estimates what an idea is worth; you set the final score.']],
+  },
+  {
+    path: OPPORTUNITY_RADAR_CONTEXT_PATH,
+    what: 'Teach the Radar’s agents how TLE works: what it is, how it runs, what we want to improve.',
+    steps: ['Drop in documents you already have, or write a note: answer one topic question at a time.', 'Pin the basics (what TLE is, this year’s goals) so every agent job gets them.', 'Type a card’s title to see exactly what an agent would be told.'],
+    words: [['Pinned', 'given to every agent job, whatever the card.'], ['Topic', 'the part of the business a note or file explains; it helps agents find it.']],
+  },
+  {
+    path: OPPORTUNITY_RADAR_UNDERSTAND_PATH,
+    what: 'How the Opportunity Radar works, on sample data: nothing here is saved.',
+    steps: ['The radar shows every idea as a dot: pick one to see it.', 'Board members pick from this month’s three best ideas, or park one for next month.', 'Agents watch and draft; people decide. Each pick is built in two weeks and tested for 30 days.'],
+    words: [['Leak', 'people we already reach but lose, like a learner who never gets a reply.'], ['Gap', 'demand we can’t serve yet, like a program nobody offers.'], ['New business', 'a new customer or new money found outside, like a university or a tender.'], ['Threat', 'a move by others that could cost us learners.']],
   },
 ];
 

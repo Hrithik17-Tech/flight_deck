@@ -236,11 +236,11 @@ export function AutomationBuilder({ onDone }: { onDone: () => void }) {
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" icon={<Save size={15} />} disabled={!verdict.ok} onClick={save}>
-              Save as a dry run
+              Save automation
             </Button>
             <Button variant="ghost" onClick={onDone}>Cancel</Button>
           </div>
-          <p className="mt-2 text-[12px] text-muted">It starts as a dry run: it reports what it would do and changes nothing until you switch it on.</p>
+          <p className="mt-2 text-[12px] text-muted">It is not on yet when saved. Test it to see what it would do; nothing changes until you switch it on.</p>
         </aside>
       </div>
     </Card>

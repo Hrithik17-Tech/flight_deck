@@ -10,6 +10,7 @@ function reset(personaId = 'rohan') {
   useStore.setState({
     sim: buildScenario('pilot'),
     personaId,
+    seatLock: null,
     missionsDone: [],
     celebrations: [],
     toasts: [],
@@ -184,5 +185,27 @@ describe('selectors', () => {
     expect(k.open).toBeGreaterThan(10);
     expect(k.atGates).toBeGreaterThan(5);
     expect(k.spentMTD).toBeGreaterThan(0);
+  });
+});
+
+describe('the seat sign-in holds you in', () => {
+  beforeEach(() => reset());
+
+  it('puts a signed-in account in its seat and refuses every other seat', () => {
+    A().lockSeat('farah');
+    expect(S()).toMatchObject({ personaId: 'farah', seatLock: 'farah' });
+    A().setPersona('sam');
+    expect(S().personaId).toBe('farah');
+    A().setPersona('farah');
+    expect(S().personaId).toBe('farah');
+  });
+
+  it('frees the seat for the super admin, and ignores an unknown seat', () => {
+    A().lockSeat('farah');
+    A().lockSeat('nobody');
+    expect(S().seatLock).toBe('farah');
+    A().lockSeat(null);
+    A().setPersona('sam');
+    expect(S()).toMatchObject({ personaId: 'sam', seatLock: null });
   });
 });

@@ -20,22 +20,26 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   /** A colour dot in front (any CSS colour). Identity colour never carries meaning alone: keep a word. */
   dot?: string;
   size?: 'sm' | 'md';
+  /** Long text wraps onto a second line instead of being cut off with "…". For sentences, not labels. */
+  wrap?: boolean;
 }
 
-export function Badge({ tone = 'neutral', icon, dot, size = 'sm', className, children, ...rest }: BadgeProps) {
+export function Badge({ tone = 'neutral', icon, dot, size = 'sm', wrap, className, children, ...rest }: BadgeProps) {
+  const height = size === 'sm' ? (wrap ? 'min-h-6 py-0.5 px-2.5 text-[12px]' : 'h-6 px-2.5 text-[12px]') : wrap ? 'min-h-7 py-1 px-3 text-[13px]' : 'h-7 px-3 text-[13px]';
   return (
     <span
       className={cn(
-        'inline-flex max-w-full items-center gap-1.5 rounded-full border font-semibold whitespace-nowrap',
-        size === 'sm' ? 'h-6 px-2.5 text-[12px]' : 'h-7 px-3 text-[13px]',
+        'inline-flex max-w-full gap-1.5 border font-semibold',
+        wrap ? 'items-start rounded-xl leading-snug' : 'items-center rounded-full whitespace-nowrap',
+        height,
         TONE[tone],
         className,
       )}
       {...rest}
     >
-      {dot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} aria-hidden="true" />}
-      {icon}
-      <span className="truncate">{children}</span>
+      {dot && <span className={cn('h-2 w-2 shrink-0 rounded-full', wrap && 'mt-1')} style={{ background: dot }} aria-hidden="true" />}
+      {icon && <span className={cn('inline-flex shrink-0', wrap && 'mt-0.5')}>{icon}</span>}
+      <span className={wrap ? 'min-w-0 break-words' : 'truncate'}>{children}</span>
     </span>
   );
 }

@@ -1,6 +1,7 @@
 import {
-  Bot, ClipboardList, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radio, ScrollText, SlidersHorizontal, Trophy, Warehouse, Zap, type LucideIcon,
+  Bot, ClipboardList, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radar, Radio, ScrollText, SlidersHorizontal, Trophy, Warehouse, Zap, type LucideIcon,
 } from 'lucide-react';
+import { isSuperAdminPath, OPPORTUNITY_RADAR_PATH } from '../domain/screens';
 
 export interface NavItem {
   to: string;
@@ -52,8 +53,16 @@ export const NAV: NavGroup[] = [
       { to: '/roadmap', label: 'Roadmap', hint: 'From pilot to one app', icon: Map },
     ],
   },
+  {
+    // Shown to the super admin only (canOpenPath closes these paths to everyone else).
+    label: 'Super admin',
+    items: [{ to: OPPORTUNITY_RADAR_PATH, label: 'Opportunity Radar', hint: 'New work that grows TLE', icon: Radar }],
+  },
 ];
 
 export const ALL_NAV: NavItem[] = NAV.flatMap((g) => g.items);
+
+/** The screens a seat can be given: everything but the super admin's own. */
+export const SEAT_NAV: NavItem[] = ALL_NAV.filter((i) => !isSuperAdminPath(i.to));
 
 export const WELCOME_ICON = Gauge;

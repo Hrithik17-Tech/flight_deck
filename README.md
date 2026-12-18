@@ -11,23 +11,128 @@ agents **read back** every instruction like pilots, every request has a **case f
 action goes into a **black box**. FlightDeck is where the people sit: they see everything, decide at
 every gate and can pause anything.
 
-> Everything runs in the browser on **made-up demo data**. No real request, person or system is
-> touched. Money and capacity figures come from the Idea Pitch and the jury response and are
+> The demo floor runs in the browser on **made-up demo data**. No real request, person or system is
+> touched. Sign-in and the Opportunity Radar's agents go through FlightDeck's API. Money and capacity figures come from the Idea Pitch and the jury response and are
 > **estimates (\*)** until the baseline is validated.
 
 ## Run it
 
+FlightDeck now has a server: **[flight_deck_backend](https://github.com/mdfakihTL/flight_deck_backend)**
+(sign-in, and the Opportunity Radar's agents and project memory). Run it next to the app:
+
 ```bash
+# 1. the API (in the flight_deck_backend folder): see its README
+npm run db:local && npm run db:setup && npm run dev      # http://localhost:8080
+
+# 2. the app (this folder)
 npm install
-npm run dev          # http://localhost:5180
+npm run dev          # http://localhost:5180 (Vite forwards /api to localhost:8080)
 npm test             # unit + store tests (Vitest)
-npm run coverage     # coverage for the domain engine and store
-npm run build        # ONE self-contained file: dist/index.html (double-click it, works offline)
-npm run e2e          # end-to-end tests in your installed Chrome (run npm run build first)
+npm run coverage     # coverage for the domain engine, store, auth and integrations
+npm run build        # ONE self-contained file: dist/index.html
+npm run e2e          # end-to-end tests in your installed Chrome (run npm run build first; the API is mocked)
 ```
 
-Requires Node 20+. The production build inlines fonts, code and styles into a single HTML file,
-so it can be copied to the presentation laptop and opened without a server or internet.
+Requires Node 20+. The build inlines fonts, code and styles into a single HTML file. Set
+`VITE_API_BASE_URL` at build time to the API's address; without it the app calls `/api` on its own address
+(the dev and preview servers forward that to `API_PROXY_TARGET`, default `http://localhost:8080`).
+
+### Sign-in
+
+Everyone signs in. There is one account per seat (the 11 people on the sign-in page; tapping a seat fills in
+its username) and one **super admin**. Passwords are made by the API (`npm run credentials:generate`) and
+handed out by the super admin.
+
+- A **seat account** sits in its own seat only: no seat switching, no "View as" or "Try as" buttons. Screens
+  outside the seat say who can open them.
+- The **super admin** can sit in any seat from the top bar, opens every screen (the seat still decides what
+  each screen shows inside), and is the only account that sees and opens the **Opportunity Radar** (menu group
+  "Super admin"). Everyone else gets "Only the super admin can open this", and the API refuses the Radar's calls
+  to any other sign-in.
+- A sign-in lasts 12 hours. Sign out from the seat menu in the top bar.
+- Everyone can **change their own password** from the same menu (Change password): current password, then a
+  new one twice. It needs 12+ characters, must not contain the username and must not be an easy guess; the
+  form says why before sending, and the server checks again. Other devices are signed out; this one stays.
+  A forgotten password is reset by the super admin with `npm run user:password -- <username>` on the API.
+
+### Deploy on Vercel
+
+Live: https://flightdeck-red-theta.vercel.app, talking to the API at https://flightdeck-api-u7bf.onrender.com.
+
+The Vercel project builds `main` on every push: framework **Vite**, build `npm run build`, output `dist`.
+Set `VITE_API_BASE_URL` to the API's address (type **Config**: it is a public address, not a secret) and
+redeploy, because the value is written into the page at build time. The API must list this site's address
+in its `CORS_ORIGINS`; preview builds have their own addresses, so they can sign in only if those are listed
+too. Hash routing keeps every screen on the one `index.html`, so no rewrite rules are needed.
+
+### The live Opportunity Radar
+
+`#/opportunity-radar` is the live module. Its cards, outside signals, every agent run and each card's history
+are kept in Postgres by FlightDeck's API (`GET /api/radar/board` and friends), so they survive a reload and are
+the same for every super admin session. On each card you press the job that fits its stage: **Size it**
+(Fit & Size), **Draft a proposal** (Proposal), **Write the lesson** (Win/Loss) or **Check project memory**. The
+server builds the job from the database (the page only names the card and the job), saves the reply with the
+card, and shows it there and in the card's **case file** (Expert view also shows the exact job the agent got).
+It starts empty: only real cards and signals go here (**New idea**, **Add a signal**). Agents suggest; a
+person sets the score and picks from the board.
+**Ask the Market Scout** reads the open outside signals; **Add a signal** stores a public news item with its link.
+
+In **Simple** view the live Radar is deliberately calm: one **Autopilot** card (Turn on autopilot tests and
+switches on all three automations in one press; Run now runs them in order), then three short lists that each ask
+one thing: *New ideas to check* (Size it, Set the score, or Not for us), *Best ideas to build* (Pick it or Later)
+and *Being built* (the next step). Agents, signals, the radar picture, every run and each automation's details
+are in **Expert** view.
+
+**Radar automations** let agents find signals and build cards on their own. *Find outside signals in the news*:
+the News Scout (a sixth Open WebUI agent) reads public news for the nine outside watches each morning and saves
+the stories that matter as outside signals (badge "Found by the News Scout"); **Find news now** sits next to the
+signals. *Build cards from outside signals*: the Card Builder
+(a fifth Open WebUI agent, JSON answers only) turns signals no card uses yet into spotted cards, each naming
+its signals. *Build cards from inside TLE*: Flight Control asks project memory where TLE's own apps are
+half-built or slow, then the Card Builder turns that into cards. Test one (builds nothing), then **Switch on**
+(runs daily at 7:00 AM IST once `RADAR_CRON_TOKEN` is set, see the API's README) or **Run now**. Agent-built
+cards say so; a person checks, sizes or **Delete**s each one (delete asks first and can't be undone; a deleted
+card is remembered, so the automations never suggest it again, and each outside signal is read only once).
+
+**Business context** (`#/opportunity-radar/context`, button on the Radar's header) is where subject experts
+teach the agents how TLE works: drop in files (PDF, Word, PowerPoint, Excel, CSV, text, Markdown, JSON, HTML;
+up to 8 at a time, 10 MB each) or write notes, under eight topics that make up the agents' picture of the
+business. Pin the basics so every agent job gets them; type a card's title to see exactly what an agent would
+be told. Each agent answer shows which business context it used.
+
+**Understand this module** (`#/opportunity-radar/understand`) opens the walkthrough on sample data (every
+sample card and signal lives only there): the radar,
+the growth crew, Radar automations, the loop, how the score works and the scouts' rules. Nothing there is saved.
+
+### Live POA (`#/live`)
+
+`#/live` works on POA's real requests, not the demo data: start a request (text, files, an existing app),
+answer POA's questions, review and approve or reject the plan, accept or retry blocked tasks, give feedback on
+UI/UX designs, mark problems fixed, ask for a change or cancel. Every decision goes to POA under the name you
+signed in to POA with; FlightDeck keeps no copy and reads POA again after each one. When POA runs serverless
+(Vercel), the open request page moves it on stage by stage while POA has work and stops when a person decides.
+
+POA sits under **`/poa`** on FlightDeck's address (FlightDeck's own API keeps `/api`). `npm run dev` and
+`npm run preview` forward `/poa` to `POA_PROXY_TARGET` (default the hosted POA); a deployed site needs the same
+rewrite. Local sandbox: `python tools/team_sandbox.py serve` in the POA repo, `POA_PROXY_TARGET=http://127.0.0.1:8077`,
+POA token `local-test`.
+
+### Radar agents in Open WebUI
+
+The Opportunity Radar's AI steps are done by four agents in TLE's Open WebUI: Market Scout, Fit & Size,
+Proposal and Win/Loss (defined in `radarAgents.json`, kept in both repos). Flight Control's steps use no AI.
+
+The browser never holds a key. It calls FlightDeck's API (`/api/radar/...`, super admin only), which holds the
+Open WebUI key and the Radar's project memory key, checks each request (only the four agents, one question of
+a sensible length) and passes back only the agent's reply. `npm run agents:sync` on the API creates or updates
+the agents. Without the API, the Radar says its agents are not connected and runs show their sample text.
+Agents only suggest: their replies are shown to people and never post, send or switch anything on.
+
+**Project memory.** Before Fit & Size sizes a card or Proposal drafts one, the API asks the team's project
+memory (a code knowledge graph of TLE's projects: `alumni` and `trainers_portal_android`) what the platform
+already has. It uses the Radar's own key, tags each call `RADAR-<card id>` as the project memory guide asks,
+and asks only the agent's fixed question plus the cards. Answers marked *unconfirmed* reach the agent as leads,
+not facts, and the run says so. If project memory doesn't answer, the agent still runs from the card alone.
 
 ### Handy links for the demo
 
@@ -35,7 +140,7 @@ Add options to the address (before the `#`):
 
 | Option | Example | Effect |
 |---|---|---|
-| `as` | `?as=kabir` | Start as a persona (asha, rohan, kabir, farah, ishita, vikram, rajiv, neha, sam, imran, meera) |
+| `as` | `?as=kabir` | Super admin only: start in a seat (asha, rohan, kabir, farah, ishita, vikram, rajiv, neha, sam, imran, meera). A seat account always sits in its own seat. |
 | `era` | `?era=scale` | Start in a roadmap phase: `pilot`, `scale`, `company`, `unified` |
 | `theme` | `?theme=night` | `day`, `night` or `auto` |
 | `depth` | `?depth=expert` | `simple` (plain words) or `expert` (IDs, readbacks, SQL, models, tokens) |

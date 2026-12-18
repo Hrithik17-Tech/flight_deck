@@ -1,5 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, FastForward, Menu, Moon, PanelLeftOpen, Pause, Play, RotateCcw, Sun, SunMoon, Trophy } from 'lucide-react';
+import { Check, ChevronDown, FastForward, KeyRound, LogOut, Menu, Moon, PanelLeftOpen, Pause, Play, RotateCcw, ShieldCheck, Sun, SunMoon, Trophy } from 'lucide-react';
+import { ChangePasswordDialog } from '../auth/ChangePasswordDialog';
+import { useAuth } from '../auth/useAuth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PLAYABLE } from '../data/people';
 import { ERAS, MODES, eraInfo } from '../domain/era';
@@ -7,7 +9,7 @@ import { xpOf } from '../domain/missions';
 import { LANES, ROLES } from '../domain/roles';
 import { fmtClock, fmtDay, isNight, isOfficeHours } from '../domain/time';
 import type { Depth, Era, ThemePref } from '../domain/types';
-import { useActions, useExpert, useMyMissions, usePersona } from '../store/hooks';
+import { useActions, useCanSwitchSeat, useExpert, useMyMissions, usePersona } from '../store/hooks';
 import { SPEEDS, useStore } from '../store/useStore';
 import { IconButton } from '../ui/Button';
 import { cn } from '../ui/cn';
@@ -62,18 +64,60 @@ const GROUPS: { label: string; roles: string[] }[] = [
   { label: 'Platform & safety', roles: ['admin', 'security', 'cloud'] },
 ];
 
+/** Who is signed in, their password, and the way out. */
+function AccountFooter({ onDone, onChangePassword }: { onDone: () => void; onChangePassword: () => void }) {
+  const user = useAuth((s) => s.user);
+  const signOut = useAuth((s) => s.actions.signOut);
+  const [leaving, setLeaving] = useState(false);
+  if (!user) return null;
+  return (
+    <div className="mx-2 mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-2" data-testid="account-footer">
+      <span className="w-full min-w-0 text-[12.5px] leading-tight text-muted">
+        <span className="flex items-center gap-1 font-semibold text-ink">
+          {user.superAdmin && <ShieldCheck size={13} className="shrink-0 text-accent" aria-hidden="true" />}
+          {user.displayName}
+        </span>
+        <span className="block truncate">Signed in as {user.username}{user.superAdmin ? ' · super admin' : ''}</span>
+      </span>
+      <button
+        type="button"
+        onClick={onChangePassword}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[12.5px] font-semibold text-ink-2 hover:bg-surface-2"
+      >
+        <KeyRound size={14} aria-hidden="true" />
+        Change password
+      </button>
+      <button
+        type="button"
+        disabled={leaving}
+        onClick={() => {
+          setLeaving(true);
+          void signOut().finally(onDone);
+        }}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-2 px-2.5 text-[12.5px] font-semibold text-ink-2 hover:bg-surface-2 disabled:opacity-50"
+      >
+        <LogOut size={14} aria-hidden="true" />
+        {leaving ? 'Signing out…' : 'Sign out'}
+      </button>
+    </div>
+  );
+}
+
 export function PersonaSwitcher() {
   const persona = usePersona();
   const { setPersona } = useActions();
+  const canSwitch = useCanSwitchSeat();
   const [open, setOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const ref = useClickAway(open, () => setOpen(false));
   return (
     <div ref={ref} className="relative">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-haspopup="listbox"
+        aria-haspopup={canSwitch ? 'listbox' : 'menu'}
         aria-expanded={open}
+        data-testid="seat-button"
         className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface py-1 pl-1 pr-2.5 shadow-card transition-colors hover:border-line-2"
       >
         <PersonAvatar id={persona.id} size="sm" />
@@ -87,11 +131,19 @@ export function PersonaSwitcher() {
         <ChevronDown size={15} className="text-muted" />
       </button>
       <Popover open={open} width={380}>
-        <div className="px-2 pt-1 pb-2">
-          <div className="font-display text-[15px] font-bold text-ink">Who are you today?</div>
-          <div className="text-[12.5px] text-muted">Every role sees FlightDeck differently. Walls decide what each can see and sign.</div>
-        </div>
-        {GROUPS.map((g) => (
+        {!canSwitch && (
+          <div className="px-2 pt-1 pb-1">
+            <div className="font-display text-[15px] font-bold text-ink">Your seat: {ROLES[persona.role].label}</div>
+            <div className="text-[12.5px] text-muted">Your sign-in sets your seat. Walls decide what it can see and sign. Only the super admin switches seats.</div>
+          </div>
+        )}
+        {canSwitch && (
+          <div className="px-2 pt-1 pb-2">
+            <div className="font-display text-[15px] font-bold text-ink">Which seat?</div>
+            <div className="text-[12.5px] text-muted">As super admin you can sit in any seat. Every role sees FlightDeck differently. Walls decide what each can see and sign.</div>
+          </div>
+        )}
+        {canSwitch && GROUPS.map((g) => (
           <div key={g.label} className="mb-1">
             <div className="px-2 pt-2 pb-1 text-[11px] font-bold uppercase tracking-widest text-faint">{g.label}</div>
             {PLAYABLE.filter((p) => g.roles.includes(p.role)).map((p) => (
@@ -121,7 +173,15 @@ export function PersonaSwitcher() {
         <div className="mx-2 mt-1 rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-muted">
           Lane walls: {Object.values(LANES).slice(0, 4).map((l) => l.label).join(' · ')}. Only finished work crosses, through Flight Control.
         </div>
+        <AccountFooter
+          onDone={() => setOpen(false)}
+          onChangePassword={() => {
+            setOpen(false);
+            setPasswordOpen(true);
+          }}
+        />
       </Popover>
+      <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </div>
   );
 }

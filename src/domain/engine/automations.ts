@@ -137,12 +137,12 @@ export function createAutomation(state: SimState, persona: Persona, draft: Autom
     runs: [],
   };
   let s: SimState = { ...s0, automations: [automation, ...s0.automations] };
-  s = addAudit(s, { actor: persona.id, actorKind: 'person', role: persona.role, action: `Saved automation “${automation.name}” as a dry run (L${automation.level})`, result: 'ok', level: automation.level });
-  s = addFeed(s, 'person', `${persona.name} wrote a new automation: “${automation.name}”. It starts as a dry run.`, undefined, persona.id);
+  s = addAudit(s, { actor: persona.id, actorKind: 'person', role: persona.role, action: `Saved automation “${automation.name}” (L${automation.level}); it only runs as a test until switched on`, result: 'ok', level: automation.level });
+  s = addFeed(s, 'person', `${persona.name} wrote a new automation: “${automation.name}”. It only runs as a test until someone switches it on.`, undefined, persona.id);
   return result(s, [{ type: EV.automationCreated, personaId: persona.id, role: persona.role, data: { mode: automation.mode, level: automation.level } }], {
     tone: 'good',
-    title: 'Saved as a dry run',
-    body: 'Run it once to see what it would do, then switch it on.',
+    title: 'Automation saved',
+    body: 'Test it once to see what it would do, then switch it on.',
   });
 }
 
@@ -154,7 +154,7 @@ export function setAutomationStatus(state: SimState, persona: Persona, id: strin
   } else if (status === 'on') {
     const rights = createRights(state.perms, persona.role, a.mode, a.level, a.env);
     if (!rights.ok) return deny(state, persona, `Tried to switch on “${a.name}”`, rights.reason);
-    if (!hasDryRun(a)) return deny(state, persona, `Tried to switch on “${a.name}”`, 'Run it once as a dry run first, so you see exactly what it would do.');
+    if (!hasDryRun(a)) return deny(state, persona, `Tried to switch on “${a.name}”`, 'Test it once first, so you see exactly what it would do.');
     const ready = agentReady(state, a.agentId);
     if (!ready.ok) return deny(state, persona, `Tried to switch on “${a.name}”`, ready.reason);
   } else {
@@ -180,7 +180,7 @@ function tellText(a: Automation): string {
 function runText(a: Automation, agentName: string, scope: string, kind: AutomationRun['result']): string {
   if (kind === 'would') {
     const how = a.mode === 'ask' ? `prepared it and asked for a yes (L${a.level})` : a.actionDone;
-    return `Dry run (${scope}): ${agentName} would have ${how}. Nothing was changed.`;
+    return `Test (${scope}): ${agentName} would have ${how}. Nothing was changed.`;
   }
   if (kind === 'skipped') return `Skipped (${scope}): it already ran ${a.maxPerDay} time${a.maxPerDay === 1 ? '' : 's'} today, its daily cap. The owner was told.`;
   if (kind === 'asked') return `${a.triggerLabel} (${scope}). ${agentName} got it ready and asked for a yes (L${a.level}); it waits in the approvals list.${tellText(a)}`;
@@ -189,7 +189,7 @@ function runText(a: Automation, agentName: string, scope: string, kind: Automati
 
 /**
  * One run of an automation, by hand ("Try it") or when its trigger fires.
- * Trial: a dry run. On: a real run (or a command request in "ask" mode). Paused: nothing.
+ * Trial: a test (dry run). On: a real run (or a command request in "ask" mode). Paused: nothing.
  */
 export function fireAutomation(state: SimState, id: string, persona?: Persona): ActionResult {
   const a = state.automations.find((x) => x.id === id);
@@ -215,7 +215,7 @@ export function fireAutomation(state: SimState, id: string, persona?: Persona): 
   s = addAudit(s, {
     actor,
     actorKind: actor === 'fc' ? 'system' : 'agent',
-    action: `Automation “${a.name}”: ${dry ? 'dry run' : kind}`,
+    action: `Automation “${a.name}”: ${dry ? 'test' : kind}`,
     target: scope,
     level: a.level,
     result: kind === 'skipped' ? 'blocked' : kind === 'asked' ? 'pending' : 'ok',
@@ -224,7 +224,7 @@ export function fireAutomation(state: SimState, id: string, persona?: Persona): 
   s = addFeed(s, kind === 'skipped' ? 'warn' : dry ? 'system' : kind === 'done' ? 'good' : 'agent', `Automation “${a.name}”: ${run.text}`, undefined, actor);
   const events = persona ? [{ type: EV.automationTested, personaId: persona.id, role: persona.role, data: { dry } }] : [];
   const toast = persona
-    ? { tone: kind === 'skipped' ? ('warn' as const) : ('good' as const), title: dry ? 'Dry run done' : kind === 'asked' ? 'Ready and waiting for a yes' : blocked ? 'Agent can’t act now' : kind === 'skipped' ? 'Daily cap reached' : 'Automation ran', body: run.text }
+    ? { tone: kind === 'skipped' ? ('warn' as const) : ('good' as const), title: dry ? 'Test done' : kind === 'asked' ? 'Ready and waiting for a yes' : blocked ? 'Agent can’t act now' : kind === 'skipped' ? 'Daily cap reached' : 'Automation ran', body: run.text }
     : undefined;
   return result(s, events, toast);
 }
@@ -249,7 +249,7 @@ function askFor(state: SimState, a: Automation): SimState {
   return { ...s, commandRequests: [cr, ...s.commandRequests] };
 }
 
-/** Clock triggers: fire every automation whose hour the clock just passed (on, or trial as a dry run). */
+/** Clock triggers: fire every automation whose hour the clock just passed (on, or trial as a test). */
 export function fireScheduledAutomations(state: SimState, before: number, now: number): SimState {
   let s = state;
   for (const a of state.automations) {
