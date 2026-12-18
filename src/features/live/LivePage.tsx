@@ -1,16 +1,57 @@
-import { AlertTriangle, Bot, ClipboardList, MessageCircleQuestion, Radio, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bot, ClipboardList, Plus, Radio, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { StatusPill } from '../../components/badges';
 import { StepTrack } from '../../components/StepTrack';
 import { isDone, liveCounts, liveRows, type LiveRow } from '../../live/board';
-import { agentName, ago, JOURNEY } from '../../live/mapping';
+import { ago, JOURNEY } from '../../live/mapping';
 import { useLive, useLivePolling } from '../../live/useLive';
 import { Badge } from '../../ui/Badge';
+import { Button, buttonClass } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { cn } from '../../ui/cn';
 import { EmptyState, PageHeader, Section, Stat } from '../../ui/Layout';
+import { AskCard } from './LiveForms';
 import { LiveGate, LiveStrip, WhoIcon } from './LiveParts';
+import { ProblemCard } from './LiveRequestPage';
+
+/** Gate decisions POA waits for on a request page (not questions: those are answered right on the board). */
+const GATE_WORDS: Record<string, string> = {
+  AWAITING_PLAN_APPROVAL: 'Approve or reject the plan',
+  PLAN_INVALID: 'The plan failed its checks: decide',
+  AWAITING_CLARIFICATION: 'Answer POA’s questions about the request',
+  INTAKE_REVIEW: 'Check the uploaded files',
+  NEEDS_ATTENTION: 'Blocked tasks need a decision',
+};
+
+/** Requests that wait for a decision only a request page can take (plan approval, clarification…). */
+function WaitingForPeople({ rows }: { rows: LiveRow[] }) {
+  const gates = rows.filter((r) => GATE_WORDS[r.poaStatus]);
+  if (!gates.length) return null;
+  return (
+    <Section title={`Decisions waiting (${gates.length})`} subtitle="Open the request to decide. Each one waits for you.">
+      <ul className="grid gap-3 lg:grid-cols-2">
+        {gates.map((r) => (
+          <li key={r.id}>
+            <Link to={`/live/${r.id}`} className="group relative block overflow-hidden rounded-2xl border border-line bg-surface p-4 shadow-card hover:border-line-2">
+              <span className="absolute inset-y-0 left-0 w-1 bg-person" aria-hidden="true" />
+              <div className="flex items-center gap-2">
+                <Badge tone="person" icon={<UserRound size={12} />}>Your yes is needed</Badge>
+                <span className="font-mono text-[12px] text-muted">{r.id}</span>
+                <span className="ml-auto text-[12px] text-muted">{ago(r.updatedAt)}</span>
+              </div>
+              <div className="mt-2 text-[15px] font-bold text-ink">{GATE_WORDS[r.poaStatus]}</div>
+              <div className="text-[13px] text-muted">{r.title}</div>
+              <span className="mt-2 inline-flex items-center gap-1 text-[12.5px] font-semibold text-accent group-hover:underline">
+                Open and decide <ArrowRight size={13} aria-hidden="true" />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
 
 type Filter = 'open' | 'person' | 'agents' | 'done' | 'all';
 
@@ -30,7 +71,12 @@ export function LivePage() {
         eyebrow="Live from POA"
         icon={<Radio size={14} />}
         title="Real requests, right now"
-        lede="Every request POA is handling, where it is in the pipeline and who it waits for. The rest of FlightDeck is the demo; this page is real."
+        lede="Every request POA is handling, where it is in the pipeline and who it waits for. Answer, approve and start requests here. The rest of FlightDeck is the demo; this page is real."
+        actions={
+          <Link to="/live/new" className={buttonClass('primary', 'md')}>
+            <Plus size={16} aria-hidden="true" /> New request
+          </Link>
+        }
       />
       <LiveGate>
         <LiveStrip />
@@ -47,6 +93,7 @@ function Board() {
   const [filter, setFilter] = useState<Filter>('open');
   const shown = rows.filter(FILTERS.find((f) => f.id === filter)!.keep);
   const openAsks = asks.filter((a) => a.answered == null);
+  const [showAllAsks, setShowAllAsks] = useState(false);
   return (
     <>
       <div className="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -56,42 +103,30 @@ function Board() {
         <Stat label="Problems" value={counts.problems} icon={<AlertTriangle size={15} />} tone={counts.problems ? 'var(--bad)' : 'var(--good)'} />
       </div>
 
-      {(openAsks.length > 0 || incidents.length > 0) && (
-        <div className="mb-8 grid gap-4 lg:grid-cols-2">
-          <Card>
-            <div className="mb-2 flex items-center gap-2 font-display text-[16px] font-bold text-ink">
-              <MessageCircleQuestion size={16} className="text-person" /> Questions waiting for people ({openAsks.length})
-            </div>
-            {openAsks.length === 0 ? <p className="text-[13px] text-muted">None.</p> : (
-              <ul className="space-y-2">
-                {openAsks.slice(0, 6).map((a) => (
-                  <li key={`${a.run_id}-${a.id}`} className="text-[13px]">
-                    <Link to={`/live/${a.run_id}`} className="font-semibold text-ink hover:text-accent">{a.title || a.run_id}</Link>
-                    <span className="text-muted"> · {a.requester || 'requester'} · {ago(a.created_at)}</span>
-                    <p className="line-clamp-2 text-ink-2">{a.question}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-          <Card>
-            <div className="mb-2 flex items-center gap-2 font-display text-[16px] font-bold text-ink">
-              <AlertTriangle size={16} className="text-bad" /> Problems ({incidents.length})
-            </div>
-            {incidents.length === 0 ? <p className="text-[13px] text-muted">None open.</p> : (
-              <ul className="space-y-2">
-                {incidents.slice(0, 6).map((i) => (
-                  <li key={i.id} className="text-[13px]">
-                    <Link to={`/live/${i.run_id}`} className="font-semibold text-ink hover:text-accent">{i.run_id}</Link>
-                    <span className="text-muted"> · {agentName(i.agent)} · {ago(i.created_at)}</span>
-                    <p className="line-clamp-2 text-ink-2">{i.detail}</p>
-                    <p className="text-[12px] text-muted">POA: {i.action}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
+      <WaitingForPeople rows={rows} />
+
+      {openAsks.length > 0 && (
+        <Section
+          title={`Questions waiting for people (${openAsks.length})`}
+          subtitle="What POA and the team’s agents need someone to decide. POA never guesses: the request waits until it is answered, here, by e-mail reply or in Mochi."
+        >
+          <ul className="space-y-3">
+            {openAsks.slice(0, showAllAsks ? undefined : 3).map((a) => <AskCard key={`${a.run_id}-${a.id}`} ask={a} showRequest />)}
+          </ul>
+          {openAsks.length > 3 && (
+            <Button className="mt-3" variant="ghost" size="sm" onClick={() => setShowAllAsks((v) => !v)}>
+              {showAllAsks ? 'Show fewer' : `Show all ${openAsks.length} questions`}
+            </Button>
+          )}
+        </Section>
+      )}
+
+      {incidents.length > 0 && (
+        <Section title={`Problems (${incidents.length})`} subtitle="Things that went wrong while the agents worked, and what POA did about each. Most fix themselves; errors wait for a person.">
+          <ul className="space-y-2">
+            {incidents.slice(0, 6).map((i) => <ProblemCard key={i.id} p={i} rid={i.run_id} showRequest />)}
+          </ul>
+        </Section>
       )}
 
       <Section

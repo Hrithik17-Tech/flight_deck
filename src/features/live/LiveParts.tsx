@@ -88,12 +88,13 @@ export function LiveStrip() {
   const user = useLive((s) => s.user);
   const updatedAt = useLive((s) => s.updatedAt);
   const signOut = useLive((s) => s.signOut);
+  const serverless = useLive((s) => s.me?.mode === 'serverless');
   return (
     <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-line-2 bg-surface-2 px-4 py-2.5 text-[13px] text-ink-2">
       <Badge tone="good" icon={<Radio size={12} />}>Live</Badge>
       <span>
         Real data from POA{user ? <> · signed in as <b className="text-ink">{user}</b></> : null} · updated {ago(updatedAt) || 'now'}.
-        Read-only: decisions are still made in POA.
+        {serverless ? ' Hosted POA: a request moves while its page is open.' : ''} Your decisions go straight to POA{user ? ' under your name' : ''}.
       </span>
       {user && (
         <button type="button" onClick={() => void signOut()} className="ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 font-semibold text-muted hover:bg-surface-3 hover:text-ink">
