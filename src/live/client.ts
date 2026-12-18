@@ -3,15 +3,17 @@ import type {
 } from './types';
 
 /**
- * Talks to POA over its HTTP API. FlightDeck is meant to be served by POA itself (same origin), so the login is POA's
- * own session cookie and no token ever sits in the browser's code. In development the Vite server forwards /api to POA
- * (see vite.config.ts).
+ * Talks to POA over its HTTP API. The login is POA's own session cookie, so no token ever sits in the browser's code.
+ * POA lives under /poa on FlightDeck's address (its paths after that are POA's own /api/...), apart from FlightDeck's
+ * own API at /api: the dev and preview servers forward /poa to POA_PROXY_TARGET (see vite.config.ts), and a deployed
+ * host does the same with a rewrite. VITE_POA_URL points at POA directly instead.
  *
  * Writes go to POA, never to an agent: POA records who decided (its signed-in user), checks the decision is still
  * open, and passes it on. FlightDeck keeps no copy of its own; after a write it reads POA again.
  */
 
-const BASE = (import.meta.env.VITE_POA_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const DIRECT = (import.meta.env.VITE_POA_URL as string | undefined)?.trim().replace(/\/$/, '') ?? '';
+const BASE = DIRECT || '/poa';
 
 export class PoaError extends Error {
   constructor(message: string, readonly status: number) {
@@ -21,7 +23,7 @@ export class PoaError extends Error {
 
 /** A double-clicked single-file build has no server to ask. */
 export function liveAvailable(): boolean {
-  return BASE !== '' || (typeof location !== 'undefined' && location.protocol !== 'file:');
+  return DIRECT !== '' || (typeof location !== 'undefined' && location.protocol !== 'file:');
 }
 
 /** A URL on POA (for links and design previews that open in their own frame or tab). */
@@ -34,7 +36,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response;
   try {
     r = await fetch(BASE + path, {
-      credentials: BASE ? 'include' : 'same-origin',
+      credentials: DIRECT ? 'include' : 'same-origin',
       ...init,
       headers: { Accept: 'application/json', ...(init?.body && !form ? { 'Content-Type': 'application/json' } : {}) },
     });

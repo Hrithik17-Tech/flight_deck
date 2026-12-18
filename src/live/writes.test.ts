@@ -16,7 +16,7 @@ describe('writes go to POA in its own format', () => {
     const f = mockFetch();
     await poa.answer('RUN-1', 'ASK-1', ['R-001', 'R-003'], 'only these');
     const [url, init] = f.mock.calls[0];
-    expect(url).toBe('/api/runs/RUN-1/asks/ASK-1/answer');
+    expect(url).toBe('/poa/api/runs/RUN-1/asks/ASK-1/answer');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ choices: ['R-001', 'R-003'], text: 'only these' });
     expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json');
