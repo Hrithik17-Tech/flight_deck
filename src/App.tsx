@@ -12,6 +12,9 @@ import { HangarPage } from './features/hangar/HangarPage';
 import { ImportCardPage } from './features/hangar/ImportCardPage';
 import { HomePage } from './features/home/HomePage';
 import { MemoryPage } from './features/memory/MemoryPage';
+import { PoaNewRequestPage } from './features/poa/PoaNewRequestPage';
+import { PoaRequestPage } from './features/poa/PoaRequestPage';
+import { PoaRequestsPage } from './features/poa/PoaRequestsPage';
 import { NotFoundPage } from './features/PageStub';
 import { NewRequestPage } from './features/requests/NewRequestPage';
 import { RequestDetailPage } from './features/requests/RequestDetailPage';
@@ -39,6 +42,9 @@ export function App() {
             <Route path="/requests" element={<RequestsPage />} />
             <Route path="/requests/new" element={<NewRequestPage />} />
             <Route path="/requests/:id" element={<RequestDetailPage />} />
+            <Route path="/poa" element={<PoaRequestsPage />} />
+            <Route path="/poa/new" element={<PoaNewRequestPage />} />
+            <Route path="/poa/:id" element={<PoaRequestPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/crew" element={<CrewPage />} />
             <Route path="/crew/agents/:id" element={<AgentDetailPage />} />
