@@ -30,6 +30,8 @@ interface LiveState {
   loadDetail: (rid: string) => Promise<void>;
   loadDesigns: (rid: string) => Promise<void>;
   signIn: (token: string) => Promise<boolean>;
+  /** Ask POA again to accept the FlightDeck sign-in (after it failed). */
+  retryFlightDeck: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -125,6 +127,12 @@ export const useLive = create<LiveState>((set, get) => ({
     set({ error: '' });
     await get().refresh();
     return true;
+  },
+
+  async retryFlightDeck() {
+    fdTried = null;
+    set({ error: '' });
+    await get().refresh();
   },
 
   async signOut() {

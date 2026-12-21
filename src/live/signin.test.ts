@@ -38,7 +38,7 @@ describe('signed in to FlightDeck means signed in to POA', () => {
     expect(calls.find((c) => c.url.endsWith('/api/login/flightdeck'))?.body).toEqual({ token: 'fd_session-1' });
   });
 
-  it('a refusal shows the code box with the reason, and is not asked again for the same session', async () => {
+  it('a refusal shows the reason, and is not asked again for the same session', async () => {
     setApiToken('fd_session-2');
     const calls = fakePoa(false);
     await useLive.getState().refresh();
@@ -48,7 +48,15 @@ describe('signed in to FlightDeck means signed in to POA', () => {
     expect(calls.filter((c) => c.url.endsWith('/api/login/flightdeck'))).toHaveLength(1);
   });
 
-  it('a POA without FlightDeck sign-in keeps the code box', async () => {
+  it('“Try again” asks POA once more with the same FlightDeck session', async () => {
+    setApiToken('fd_session-4');
+    const calls = fakePoa(false);
+    await useLive.getState().refresh();
+    await useLive.getState().retryFlightDeck();
+    expect(calls.filter((c) => c.url.endsWith('/api/login/flightdeck'))).toHaveLength(2);
+  });
+
+  it('a POA without FlightDeck sign-in never asks for a code: it says what is missing', async () => {
     setApiToken('fd_session-3');
     const calls = fakePoa(true, false);
     await useLive.getState().refresh();
