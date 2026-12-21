@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowLeft, Bot, ExternalLink, RefreshCw, Send, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import type { GivenAnswer } from '../../integrations/architectureApi';
 import { answerPoa, cancelPoa, decidePoa, loadPoaRequest, type PoaQuestion, type PoaView } from '../../integrations/poaApi';
 import { useActions, useExpert } from '../../store/hooks';
 import { Badge } from '../../ui/Badge';
@@ -10,6 +11,8 @@ import { inputClass } from '../../ui/Controls';
 import { cn } from '../../ui/cn';
 import { EmptyState, PageHeader, Section } from '../../ui/Layout';
 import { Modal } from '../../ui/Modal';
+import { QuestionRound } from '../architecture/QuestionRound';
+import { archRounds, isArchQuestion, poaAnswers, type PoaArchRound } from './archRound';
 import { PoaQuestionCard } from './PoaQuestionCard';
 import { agentLabel, decisionLabel, isOver, kindLabel, since, statusLabel, statusTone } from './poaWords';
 
@@ -77,6 +80,15 @@ export function PoaRequestPage() {
         const r = await answerPoa(id, q.id, choices, text);
         return r.ok ? { ok: true } : { ok: false, message: r.message };
       }, `${kindLabel(q.kind)}: answered`, q.id),
+    /** A whole round of the Architecture agent's questions: one POA answer per question, in order. */
+    round: (r: PoaArchRound, answers: GivenAnswer[]) =>
+      write(async () => {
+        for (const a of poaAnswers(r, answers)) {
+          const res = await answerPoa(id, a.question.id, a.choices, a.text);
+          if (!res.ok) return { ok: false, message: `${a.question.context.header || a.question.id}: ${res.message}` };
+        }
+        return { ok: true };
+      }, 'Architecture answers sent'),
     decide: (q: PoaQuestion, decision: string, note: string) =>
       write(async () => {
         const r = await decidePoa(id, q.id, decision, note);
@@ -104,7 +116,9 @@ export function PoaRequestPage() {
 
   const v = load.view;
   const open = v.questions.filter((q) => !answered.includes(q.id));
-  const mine = open.filter((q) => q.canAnswer);
+  const rounds = archRounds(open);
+  const others = open.filter((q) => !isArchQuestion(q));
+  const mine = others.filter((q) => q.canAnswer);
   const over = isOver(v.status);
 
   return (
@@ -137,17 +151,31 @@ export function PoaRequestPage() {
         {busy && <p className="mt-3 text-[12.5px] text-[var(--muted)]">POA’s agent is working on your answer. This can take up to a couple of minutes.</p>}
       </Card>
 
-      {open.length > 0 ? (
+      {rounds.map((r) => (
+        <Section key={r.key} title="The Architecture agent asks" subtitle={r.canAnswer ? 'Your answers go to the agent through POA, under your name, once the whole round is answered.' : `${r.who} answers these. You can follow them here.`}>
+          <div className="space-y-3">
+            {r.agentMessage && (
+              <Card>
+                <CardHeader eyebrow="The agent says" title="" />
+                <p className="whitespace-pre-line text-[13.5px] text-ink-2">{r.agentMessage}</p>
+              </Card>
+            )}
+            <QuestionRound round={r.round} roundKey={r.key} disabled={!r.canAnswer || busy} sending={busy} onSend={(answers) => actions.round(r, answers)} />
+          </div>
+        </Section>
+      ))}
+
+      {others.length > 0 ? (
         <Section
-          title={mine.length > 0 ? `Waiting for you (${mine.length})` : `Waiting for people (${open.length})`}
+          title={mine.length > 0 ? `Waiting for you (${mine.length})` : `Waiting for people (${others.length})`}
           subtitle={mine.length > 0 ? 'Your answer goes straight to POA, under your name.' : 'Your seat can follow these; the card says who decides.'}
         >
           <div className="space-y-3">
-            {[...mine, ...open.filter((q) => !q.canAnswer)].map((q) => <PoaQuestionCard key={q.id} q={q} busy={busy} actions={actions} />)}
+            {[...mine, ...others.filter((q) => !q.canAnswer)].map((q) => <PoaQuestionCard key={q.id} q={q} busy={busy} actions={actions} />)}
           </div>
         </Section>
       ) : (
-        !over && <Card><p className="text-[13.5px] text-[var(--muted)]">Nothing waits for people right now. POA and the agents are working; this page looks again every minute.</p></Card>
+        !over && rounds.length === 0 && <Card><p className="text-[13.5px] text-[var(--muted)]">Nothing waits for people right now. POA and the agents are working; this page looks again every minute.</p></Card>
       )}
 
       {v.problems.length > 0 && (
