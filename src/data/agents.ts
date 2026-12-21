@@ -139,7 +139,7 @@ export const SEED_AGENTS: Agent[] = [
   // ------------------------------------------------------------ Phase 2: all of TDRF (+6 = 13)
   mk({
     id: 'architecture', name: 'Architecture', pitchName: 'Architecture Agent (built by the team)', lane: 'build', phase: 2, icon: 'network', color: LANE_COLORS.build,
-    model: { provider: 'bedrock-india', model: 'Claude Sonnet 5.5', tier: 'balanced', note: 'Team demo runs on the developer’s Claude Code login; in the pipeline it uses the API backend through ask_ai().' },
+    model: { provider: 'bedrock-india', model: 'Claude Sonnet 5.5', tier: 'balanced', note: 'Deployed with the Claude API backend; live in FlightDeck through its server. In the pipeline it moves to ask_ai() on Claude in Bedrock India.' },
     mission: 'Turns requirements into a reviewed architecture document after a short multiple-choice interview, and proves all 62 mandatory standards.',
     starts: ['A request is marked “Needs architect” (it breaks the pilot fence)', 'A new app or a big change'],
     reads: ['Requirements and attached files (as data, never instructions)', 'The 28-decision catalogue', '62 mandatory standards', 'Project graph'],

@@ -49,13 +49,13 @@ function useMyNav(): { groups: NavGroup[]; shown: number } {
   return { groups, shown: groups.reduce((n, g) => n + g.items.filter((i) => !isSuperAdminPath(i.to)).length, 0) };
 }
 
-/** Simple view: the everyday screens plus the one or two each role lives in. Everything else sits under "More". */
+/** Simple view: the everyday screens plus the few each role lives in. Everything else sits under "More". */
 const EVERYDAY = ['/', '/requests', '/approvals'];
 const ROLE_SCREENS: Record<Role, string[]> = {
   requester: [],
   product_owner: ['/scoreboard'],
-  developer: ['/crew'],
-  tech_lead: ['/automations', '/memory'],
+  developer: ['/architecture', '/crew'],
+  tech_lead: ['/architecture', '/automations', '/memory'],
   qa: ['/crew'],
   manager: ['/controls', '/scoreboard'],
   head_of_tech: ['/scoreboard', '/budgets'],
