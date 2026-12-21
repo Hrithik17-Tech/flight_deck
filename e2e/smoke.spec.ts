@@ -621,7 +621,7 @@ test('a requester only sees the screens for their seat', async ({ page }) => {
   await expect(nav.getByRole('link', { name: /^Requests/ })).toBeVisible();
   await expect(nav.getByRole('link', { name: /^Budgets/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /^Hangar/ })).toHaveCount(0);
-  await expect(nav.getByTestId('seat-screens')).toContainText('4 of 15 screens');
+  await expect(nav.getByTestId('seat-screens')).toContainText('5 of 16 screens');
   await expect(nav.getByRole('link', { name: /Opportunity Radar/ })).toHaveCount(0);
 });
 
