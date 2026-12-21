@@ -126,6 +126,12 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
     steps: ['Four phases, from working next to TDRF and JIRA to replacing them.', 'Other departments join once their own pipeline is measured.', 'The folded parts list the details for each phase.'],
   },
   {
+    path: '/architecture',
+    what: 'A design for something new, before anyone builds it: the agent asks, you answer, the tech lead decides.',
+    steps: ['Pick a request marked “Needs architect” and press Design it, or start a new design.', 'Answer the agent’s questions. The recommended answer is picked: change only what you disagree with.', 'When the document is ready, the tech lead approves it or asks for changes.'],
+    words: [['Needs architect', 'the request asks for something new, like a new app or new tables, so it needs a design first.'], ['Readback', 'the agent lists what it understood, so you can correct it before it writes.'], ['H2', 'the yes point where the tech lead signs off the design.']],
+  },
+  {
     path: OPPORTUNITY_RADAR_PATH,
     what: 'Agents find new work for TLE; you decide what is worth building.',
     steps: ['Turn on autopilot: each morning the agents read the news and TLE’s own apps for ideas.', 'Check the new ideas: size the good ones, drop the rest.', 'Pick from the best ideas to build them.'],

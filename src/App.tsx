@@ -1,5 +1,8 @@
 import { HashRouter, Route, Routes } from 'react-router-dom';
 import { ApprovalsPage } from './features/approvals/ApprovalsPage';
+import { ArchitecturePage } from './features/architecture/ArchitecturePage';
+import { ArchRunPage } from './features/architecture/ArchRunPage';
+import { NewDesignPage } from './features/architecture/NewDesignPage';
 import { AuditPage } from './features/audit/AuditPage';
 import { AutomationsPage } from './features/automations/AutomationsPage';
 import { BudgetsPage } from './features/budgets/BudgetsPage';
@@ -46,6 +49,10 @@ export function App() {
             <Route path="/poa/new" element={<PoaNewRequestPage />} />
             <Route path="/poa/:id" element={<PoaRequestPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
+            {/* Live: the team's Architecture Agent through FlightDeck's API. */}
+            <Route path="/architecture" element={<ArchitecturePage />} />
+            <Route path="/architecture/new" element={<NewDesignPage />} />
+            <Route path="/architecture/:id" element={<ArchRunPage />} />
             <Route path="/crew" element={<CrewPage />} />
             <Route path="/crew/agents/:id" element={<AgentDetailPage />} />
             <Route path="/crew/subagents" element={<SubagentsPage />} />
