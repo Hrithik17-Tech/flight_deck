@@ -11,6 +11,8 @@ export interface PoaMe {
   max_upload_bytes?: number;
   /** Whether POA may read a project folder on its own machine (not on the hosted version). */
   project_scan?: boolean;
+  /** Whether POA accepts a FlightDeck sign-in (it checks it with FlightDeck's API), so no POA code is needed. */
+  flightdeck_login?: boolean;
 }
 
 export interface PoaAgent {
@@ -89,6 +91,8 @@ export interface PoaAsk {
   meta?: {
     for?: string;
     waiting_for?: string;
+    /** arch_question: the readback round (confirm the decisions before the document is written). */
+    readback?: boolean;
     document?: string;
     ui?: string;
     ticket_preview?: { issue_type?: string; summary?: string; project_key?: string };

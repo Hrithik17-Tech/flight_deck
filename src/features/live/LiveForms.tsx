@@ -19,6 +19,8 @@ export const ASK_KIND: Record<string, string> = {
   agent_question: 'An agent asks',
   arch_approval: 'Approve the architecture',
   jira_confirm: 'Confirm a Jira ticket',
+  test_task: 'Test it with the testing agent',
+  arch_question: 'Architecture question',
 };
 
 function askHelp(a: PoaAsk): string {
@@ -28,6 +30,8 @@ function askHelp(a: PoaAsk): string {
   if (a.kind === 'scope') return 'Tick what to build now. Anything left out is kept as parked and can be started later.';
   if (a.kind === 'existing') return 'Tick only what should still be changed. The rest is kept exactly as it is.';
   if (a.kind === 'project') return 'Pick the project, or describe it if it is not listed.';
+  if (a.kind === 'arch_question') return a.meta?.readback ? 'The Architecture agent asks the team to confirm its decisions before it writes the document. Only a person answers this.' : 'Pick the option that fits, or write your own answer. When every question of this round is answered, the answers go to the Architecture agent together.';
+  if (a.kind === 'test_task') return 'Test it with the Delulu Testing Agent in Open WebUI, using the request id, ticket and seq above. Its own TESTED or REWORK report closes this; the button only tells the team you have it.';
   return '';
 }
 
@@ -81,7 +85,7 @@ export function AskCard({ ask, showRequest }: { ask: PoaAsk; showRequest?: boole
           for {ask.meta?.for || ask.requester || 'the requester'} · asked {ago(ask.created_at)}{ask.reminders ? ` · reminded ${ask.reminders}×` : ''}
         </span>
       </div>
-      <p className="mt-2 text-[15px] font-bold leading-snug text-ink">{ask.question}</p>
+      <p className={cn('mt-2 text-[15px] leading-snug text-ink', ask.kind === 'test_task' ? 'whitespace-pre-line font-medium' : 'font-bold')}>{ask.question}</p>
       {askHelp(ask) && <p className="mt-0.5 text-[13px] text-muted">{askHelp(ask)}</p>}
 
       {ask.kind === 'jira_confirm' && ask.meta?.ticket_preview && (

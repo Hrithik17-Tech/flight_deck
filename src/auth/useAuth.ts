@@ -3,6 +3,7 @@ import { personaById } from '../data/people';
 import { setApiToken, setUnauthorizedHandler } from '../integrations/api';
 import { readJson, removeKey, writeJson } from '../store/persist';
 import { useStore } from '../store/useStore';
+import { poa } from '../live/client';
 import { fetchMe, login, logout, type AuthUser } from './authApi';
 
 /**
@@ -103,6 +104,7 @@ export const useAuth = create<AuthState>()((set, get) => {
       },
       signOut: async () => {
         await logout();
+        await poa.logout().catch(() => undefined);     // signed in to POA through FlightDeck: out of both
         signedOut(null);
       },
       expire: (message = 'Your sign-in has ended. Sign in again.') => {

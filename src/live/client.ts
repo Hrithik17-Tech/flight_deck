@@ -69,6 +69,8 @@ export const poa = {
   // ---------------------------------------------------------------- reading
   me: () => call<PoaMe>('/api/me'),
   login: (token: string) => post<{ user: string }>('/api/login', { token }),
+  /** Sign in with the FlightDeck session: POA asks FlightDeck's API whose it is and keeps only its own cookie. */
+  loginFlightDeck: (token: string) => post<{ user: string }>('/api/login/flightdeck', { token }),
   logout: () => post<unknown>('/api/logout'),
   summary: () => call<PoaSummary>('/api/flow/summary'),
   runs: () => call<PoaRun[]>('/api/runs'),

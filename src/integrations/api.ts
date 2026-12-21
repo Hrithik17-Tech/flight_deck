@@ -21,6 +21,11 @@ export function setApiToken(next: string | null): void {
   token = next;
 }
 
+/** The signed-in account's token, for POA to check with FlightDeck's API (signing in to POA without a code). */
+export function apiToken(): string | null {
+  return token;
+}
+
 /** Called when the API says the sign-in has ended, so the app can show the sign-in page again. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { create } from 'zustand';
+import { apiToken } from '../integrations/api';
 import { useStore } from '../store/useStore';
 import { poa, PoaError } from './client';
 import type { PoaAsk, PoaDesignTask, PoaFlow, PoaIncident, PoaMe, PoaRun, PoaRunDetail, PoaSummary } from './types';
@@ -32,6 +33,24 @@ interface LiveState {
   signOut: () => Promise<void>;
 }
 
+/** The FlightDeck session POA was last asked to accept: asked once per session, so a refusal or a sign-out from POA
+ * does not loop. */
+let fdTried: string | null = null;
+
+/** Signed in to FlightDeck and POA accepts that: sign in to POA with it, no code. Returns whether it worked. */
+async function viaFlightDeck(me: PoaMe): Promise<boolean> {
+  const token = apiToken();
+  if (!me.flightdeck_login || !token || fdTried === token) return false;
+  fdTried = token;
+  try {
+    await poa.loginFlightDeck(token);
+    return true;
+  } catch (e) {
+    useLive.setState({ error: e instanceof Error ? `Signing in through FlightDeck did not work: ${e.message}` : '' });
+    return false;
+  }
+}
+
 function failed(e: unknown): Pick<LiveState, 'status' | 'error'> {
   if (e instanceof PoaError && e.status === 401) return { status: 'signed-out', error: '' };
   return { status: 'unreachable', error: e instanceof Error ? e.message : String(e) };
@@ -54,7 +73,8 @@ export const useLive = create<LiveState>((set, get) => ({
   async refresh() {
     if (get().status === 'idle') set({ status: 'loading' });
     try {
-      const me = await poa.me();
+      let me = await poa.me();
+      if (me.auth && !me.user && (await viaFlightDeck(me))) me = await poa.me();
       if (me.auth && !me.user) {
         set({ status: 'signed-out', user: '', me });
         return;
