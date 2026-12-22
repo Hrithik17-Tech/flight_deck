@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowLeft, Bot, ExternalLink, RefreshCw, Send, XCircle }
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { GivenAnswer } from '../../integrations/architectureApi';
-import { answerPoa, cancelPoa, decidePoa, loadPoaRequest, type PoaQuestion, type PoaView } from '../../integrations/poaApi';
+import { answerPoa, cancelPoa, decidePoa, loadPoaRequest, mayStillHappen, type PoaQuestion, type PoaView } from '../../integrations/poaApi';
 import { useActions, useExpert } from '../../store/hooks';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -16,7 +16,10 @@ import { archRounds, isArchQuestion, poaAnswers, type PoaArchRound } from './arc
 import { PoaQuestionCard } from './PoaQuestionCard';
 import { agentLabel, decisionLabel, isOver, kindLabel, since, statusLabel, statusTone } from './poaWords';
 
-/** Each look asks POA's agent (a model call), so the page looks again only once a minute, and only while seen. */
+/**
+ * Each look asks POA's agent (a model call), so the page looks again only once a minute, only while seen, and never
+ * once the request is finished (done, live or cancelled): nothing changes there any more.
+ */
 const REFRESH_MS = 60_000;
 
 type Load = { status: 'loading' } | { status: 'ready'; view: PoaView } | { status: 'failed'; reason: string; code: string };
@@ -32,12 +35,15 @@ export function PoaRequestPage() {
   /** Questions this person just answered: hidden until POA's next read, so nobody sends one twice. */
   const [answered, setAnswered] = useState<string[]>([]);
   const busyRef = useRef(false);
+  /** The request is finished: no more automatic looks (Refresh still works). */
+  const overRef = useRef(false);
 
   const fetchView = useCallback(async (fresh: boolean) => {
     setRefreshing(true);
     const r = await loadPoaRequest(id, fresh);
     setRefreshing(false);
     if (r.ok) {
+      overRef.current = isOver(r.data.view.status);
       setLoad({ status: 'ready', view: r.data.view });
       setAnswered([]);
     }
@@ -51,18 +57,23 @@ export function PoaRequestPage() {
 
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible' && !busyRef.current) void fetchView(false);
+      if (document.visibilityState === 'visible' && !busyRef.current && !overRef.current) void fetchView(false);
     }, REFRESH_MS);
     return () => clearInterval(t);
   }, [fetchView]);
 
   /** One write at a time; afterwards POA is read again so the page shows what POA did. */
-  const write = async (work: () => Promise<{ ok: boolean; message?: string }>, done: string, questionId?: string): Promise<boolean> => {
+  const write = async (work: () => Promise<{ ok: boolean; message?: string; code?: string; status?: number }>, done: string, questionId?: string): Promise<boolean> => {
     busyRef.current = true;
     setBusy(true);
     const r = await work();
     busyRef.current = false;
     setBusy(false);
+    if (!r.ok && mayStillHappen(r)) {
+      // the answer may have reached POA before the time ran out: never say it did not
+      toast({ tone: 'info', title: 'Still checking, reload in a minute', body: 'POA may already have it. Reload in a minute to see whether it went through before sending it again.' });
+      return false;
+    }
     if (!r.ok) {
       toast({ tone: 'warn', title: 'POA did not take that', body: r.message ?? '' });
       void fetchView(true);
@@ -77,22 +88,20 @@ export function PoaRequestPage() {
   const actions = {
     answer: (q: PoaQuestion, choices: string[], text: string) =>
       write(async () => {
-        const r = await answerPoa(id, q.id, choices, text);
-        return r.ok ? { ok: true } : { ok: false, message: r.message };
+        return answerPoa(id, q.id, choices, text);
       }, `${kindLabel(q.kind)}: answered`, q.id),
     /** A whole round of the Architecture agent's questions: one POA answer per question, in order. */
     round: (r: PoaArchRound, answers: GivenAnswer[]) =>
       write(async () => {
         for (const a of poaAnswers(r, answers)) {
           const res = await answerPoa(id, a.question.id, a.choices, a.text);
-          if (!res.ok) return { ok: false, message: `${a.question.context.header || a.question.id}: ${res.message}` };
+          if (!res.ok) return { ...res, message: `${a.question.context.header || a.question.id}: ${res.message}` };
         }
         return { ok: true };
       }, 'Architecture answers sent'),
     decide: (q: PoaQuestion, decision: string, note: string) =>
       write(async () => {
-        const r = await decidePoa(id, q.id, decision, note);
-        return r.ok ? { ok: true } : { ok: false, message: r.message };
+        return decidePoa(id, q.id, decision, note);
       }, `${kindLabel(q.kind)}: ${decisionLabel(decision).toLowerCase()}`, q.id),
   };
 
@@ -145,7 +154,7 @@ export function PoaRequestPage() {
         <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[12.5px] text-[var(--muted)]">
           <span>Checked with POA {since(v.fetchedAt)}</span>
           {v.costUsd > 0 && <span>POA’s AI cost so far: ${v.costUsd.toFixed(2)}</span>}
-          {v.liveUrl && <a className="inline-flex items-center gap-1 text-[var(--accent)]" href={v.liveUrl} target="_blank" rel="noreferrer">It’s live <ExternalLink size={12} /></a>}
+          {v.liveUrl.startsWith('https://') && <a className="inline-flex items-center gap-1 text-[var(--accent)]" href={v.liveUrl} target="_blank" rel="noreferrer">It’s live <ExternalLink size={12} /></a>}
         </div>
         {v.error && <p className="mt-3 flex items-start gap-2 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-[13px]"><AlertTriangle size={15} className="mt-0.5 text-[var(--warn,#d97706)]" /> {v.error}</p>}
         {busy && <p className="mt-3 text-[12.5px] text-[var(--muted)]">POA’s agent is working on your answer. This can take up to a couple of minutes.</p>}
@@ -210,8 +219,7 @@ export function PoaRequestPage() {
       <CancelModal open={cancelOpen} busy={busy} onClose={() => setCancelOpen(false)}
         onCancel={async (reason) => {
           const ok = await write(async () => {
-            const r = await cancelPoa(id, reason);
-            return r.ok ? { ok: true } : { ok: false, message: r.message };
+            return cancelPoa(id, reason);
           }, `${v.request.requestId} cancelled`);
           if (ok) setCancelOpen(false);
         }} />
