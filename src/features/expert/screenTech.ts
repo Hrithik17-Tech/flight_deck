@@ -135,6 +135,13 @@ export const SCREEN_TECH: readonly ScreenTech[] = [
     rules: 'Pilot fence: screens, APIs and queries only, with no new tables or columns.',
   },
   {
+    path: '/architecture',
+    runsOn: 'Live: the team’s Architecture Agent (Python on Vercel, the same four skill files as its Claude Code skill), reached through FlightDeck’s API (flight_deck_backend /api/architecture) with FlightDeck’s own client key, so no key reaches the browser. FlightDeck starts a run on the agent’s TDRF intake (POST /api/tdrf/request, request_id FD-<run>, task = the TDRF key) and relays each turn; a turn runs in the background and the page polls.',
+    data: 'architecture_runs on FlightDeck (who started it, for which request, status, document version, H2 decision); the conversation and the 19-section document with its §18 table of 62 mandatory standards stay with the agent. Requirements pass the PII Shield first.',
+    messages: 'Digest → ask_questions rounds (recommended option first) → readback → write_architecture_doc → H2 decision. A revision is a new version and resets the decision.',
+    rules: 'Developers, tech leads, the Head of Technology and the pipeline owner design; the tech lead or Head of Technology signs off, never on a run they started. Answers must match the round the agent asked. One turn at a time per run; at most 20 starts a day. Pilot fence: runs only for “Needs architect” work, and the document is a decision, not an input to a build.',
+  },
+  {
     path: OPPORTUNITY_RADAR_PATH,
     runsOn: 'Three scouts: Work Discovery reads TDRF, JIRA and Mochi; product scouts run read-only SQL (Digivarsity Q1–Q9) on a replica; the Market Scout reads public sources (M1–M9) on a schedule, as Radar automations that are tested before they go on. AI steps are agents in TLE’s Open WebUI (radarAgents.json, synced by npm run agents:sync on FlightDeck’s API), reached through FlightDeck’s API (flight_deck_backend, super admin only) so no key ever reaches the browser. Before Fit & Size and Proposal get a job, the API asks the team’s project memory (a code knowledge graph of TLE’s projects: alumni and trainers_portal_android) with the Radar’s own key, tagged RADAR-<card>; answers marked unconfirmed reach the agent as leads, not facts. Flight Control’s steps use no AI.',
     data: 'Inside: totals only, groups under 5 hidden. Outside: signal cards with source link and date (real public news in this demo); scores are samples.',

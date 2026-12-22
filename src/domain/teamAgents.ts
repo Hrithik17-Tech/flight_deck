@@ -143,8 +143,8 @@ export const TEAM_BUILDS: TeamBuild[] = [
     id: 'architecture-agent',
     name: 'Architecture Agent',
     what: 'Turns an application’s requirements into a reviewed architecture document, after interviewing the developer on the decisions that matter.',
-    status: 'demo',
-    statusNote: 'A working demo on Claude Sonnet 5.5 through the developer’s own Claude Code login. Live-tested to interview round 1; the full run is covered by offline tests.',
+    status: 'live',
+    statusNote: 'Deployed on Vercel with the Claude API backend, sessions in Postgres and a key per client (TDRF agent, POA, Open WebUI, FlightDeck). Live in FlightDeck on the Architecture screen: FlightDeck’s server relays each run with its own key, behind the PII Shield.',
     source: ARCH_SRC,
     fills: [
       { agentId: 'architecture', how: 'The Phase 2 Architecture agent, built early: it answers the Blueprint’s “Needs architect” cases with a full design and a decision log.' },
@@ -167,7 +167,7 @@ export const TEAM_BUILDS: TeamBuild[] = [
     ],
     runsOn: [
       { label: 'App', value: 'Python + FastAPI, one-page web UI (about 850 lines)' },
-      { label: 'Model', value: 'Claude Sonnet 5.5; Claude Code CLI for the demo, Messages API for deployment' },
+      { label: 'Model', value: 'Claude Sonnet 5.5 on the Messages API (deployed); Claude Code CLI for laptop demos' },
       { label: 'Behaviour', value: 'Four skill files (.claude/skills/architecture-agent/), cached as the system prompt' },
     ],
     gates: [
@@ -327,20 +327,20 @@ export const TEAM_CONFLICTS: TeamConflict[] = [
   },
   {
     id: 'arch-login', area: 'Security & privacy', severity: 'high', builds: ['Architecture Agent'],
-    title: 'The Architecture Agent runs on a personal login',
-    conflict: 'The demo drives the Claude Code CLI with the developer’s own login; deployment uses the Anthropic API directly. Sessions live in memory with no sign-in. The Blueprint keeps models inside TLE’s AWS account.',
-    why: 'Company requirements would be processed on a personal plan, outside TLE’s account and audit log.',
-    fix: 'In the pipeline it runs with the API backend through ask_ai() on Claude in Bedrock India, with SSO and saved sessions. Keep the personal login for laptop demos only.',
+    title: 'The Architecture Agent’s model runs outside India',
+    conflict: 'The deployed agent calls Anthropic’s own API, not Claude on Bedrock in an India region; its README marks Bedrock India as unverified. Sessions are now in Postgres and every caller has its own key. The Blueprint keeps models inside TLE’s AWS account.',
+    why: 'Company requirements are processed outside India and outside TLE’s AWS account, which DPDP and the Blueprint do not allow for real project data.',
+    fix: 'Add a Bedrock client to the agent (ask_ai() on Claude in Bedrock India) and check the model is offered there without cross-region inference. Until then, run it only on made-up or already public requirements.',
     to: '/crew/agents/architecture',
     sources: [
-      { doc: 'Architecture Agent', quote: 'For the demo it drives the local Claude Code CLI with the developer’s own login.' },
+      { doc: 'Architecture Agent', quote: 'The app’s api backend calls Anthropic’s first-party API, not Bedrock, so requirements and briefs sent through it are processed outside India.' },
       { doc: 'Blueprint v4', quote: 'Models | Amazon Bedrock, inside TLE’s own AWS account' },
     ],
   },
   {
     id: 'no-redaction', area: 'Security & privacy', severity: 'medium', builds: ['POA', 'Architecture Agent'],
     title: 'Injection is caught, but personal data isn’t removed',
-    conflict: 'POA flags text addressed to an AI and the Architecture Agent treats requirements as data, but neither removes personal data before it is stored. The DPDP review asks for redaction at intake (E1).',
+    conflict: 'POA flags text addressed to an AI and the Architecture Agent treats requirements as data, but neither removes personal data itself. FlightDeck’s server now removes it before a design reaches the Architecture Agent; requests sent to it directly (TDRF agent, Open WebUI) and POA’s intake are not covered. The DPDP review asks for redaction at intake (E1).',
     why: 'Once personal data is in a case file it spreads to plans, prompts and logs.',
     fix: 'Put the PII Shield (plain code, control E1) in front of POA’s intake and the Architecture Agent’s inputs.',
     to: '/requests/new',

@@ -1,13 +1,14 @@
-import { ArrowLeft, CircleDashed, GitCommitVertical, Pause, Play, RotateCcw } from 'lucide-react';
+import { ArrowLeft, CircleDashed, DraftingCompass, GitCommitVertical, Pause, Play, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { LaneBadge } from '../../../components/badges';
 import { NeedRole } from '../../../components/RoleHints';
+import { ARCHITECTURE_PATH } from '../../../domain/architecture';
 import { LIFECYCLE } from '../../../domain/crew';
 import type { Agent, AgentStatus } from '../../../domain/types';
 import { useActions, useCan } from '../../../store/hooks';
 import { AgentAvatar } from '../../../ui/Avatar';
 import { Badge } from '../../../ui/Badge';
-import { Button } from '../../../ui/Button';
+import { Button, LinkButton } from '../../../ui/Button';
 import { cn } from '../../../ui/cn';
 import { Tip } from '../../../ui/Layout';
 import { phaseInfo } from '../crewHelpers';
@@ -109,6 +110,11 @@ export function DetailHeader({ agent }: { agent: Agent }) {
             {agent.source !== 'seed' && <Badge tone="memory">{agent.source === 'imported' ? 'Imported card' : 'Built in the Hangar'}</Badge>}
           </div>
           <p className="mt-3 max-w-[72ch] text-[15px] text-ink-2">{agent.mission}</p>
+          {agent.id === 'architecture' && (
+            <LinkButton className="mt-3" variant="primary" size="sm" to={ARCHITECTURE_PATH} icon={<DraftingCompass size={14} />} data-testid="arch-open-live">
+              Open the live agent
+            </LinkButton>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!planned && agent.status !== 'draft' && (

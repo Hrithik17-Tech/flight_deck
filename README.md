@@ -108,6 +108,26 @@ be told. Each agent answer shows which business context it used.
 sample card and signal lives only there): the radar,
 the growth crew, Radar automations, the loop, how the score works and the scouts' rules. Nothing there is saved.
 
+### The live Architecture Agent
+
+`#/architecture` is the team's own **Architecture Agent**, live, for developers, tech leads, the Head of Technology and
+the pipeline owner. It is where the Blueprint's **"Needs architect"** cases go: a request that breaks the pilot fence
+(a new app, new tables) gets a design before anything is built, and the tech lead signs it off at **H2**.
+
+- **Start** from a request marked Needs architect (the banner on its case file, or *Waiting for a design* on the
+  screen: the form is filled in from the request) or paste requirements of your own. The PII Shield removes emails,
+  phone numbers, Aadhaar and PAN on the server before the agent sees anything.
+- **Answer** its interview rounds: each question comes with the agent's options, the recommended one already picked
+  with its reason, plus your own words. Then a **readback**: write the document, or change something first.
+- **Read** the document: key decisions, what is still open, how many of the 62 mandatory standards it covers, and the
+  whole 19-section document (Mermaid diagrams shown as source; *Download .md* for a viewer).
+- **Decide (H2)**: the tech lead or the Head of Technology approves, asks for changes (the agent writes a new version
+  at once) or turns it down, never on a design they started.
+
+The agent is a separate app (Python on Vercel). The browser never holds its key: FlightDeck's API relays every turn
+with its own client key (`/api/architecture/...`, see the API's README). A turn can take minutes, so the page polls
+while the agent works. Without the API's `ARCH_AGENT_URL` and `ARCH_AGENT_KEY`, the screen says it is not connected.
+
 ### Radar agents in Open WebUI
 
 The Opportunity Radar's AI steps are done by four agents in TLE's Open WebUI: Market Scout, Fit & Size,
@@ -163,7 +183,7 @@ Example: `dist/index.html?as=rohan&theme=night#/approvals`
 9. **Crew and subagents** (Sam, `/crew`, `/crew/subagents`, `/hangar`). Shared vs exclusive
    subagents; try to give the Hidden Test Writer to the Coding agent (the wall holds); build a new
    agent or import a team's agent card.
-10. **What our developers built** (`/team`). Five real builds, their true status (POA live but blocked by an empty model account, the Architecture Agent a working demo, the Context Agent built, the Build Agent design only), which Blueprint roles they already cover, and 16 conflicts with FlightDeck's recommended answer. Then switch to Farah: the team's Architecture Agent is interviewing her on TDRF-1065 in the morning list.
+10. **What our developers built** (`/team`). Five real builds, their true status (POA live but blocked by an empty model account, the Architecture Agent live in FlightDeck, the Context Agent built, the Build Agent design only), which Blueprint roles they already cover, and 16 conflicts with FlightDeck's recommended answer. Then switch to Farah: the team's Architecture Agent is interviewing her on TDRF-1065 in the morning list, and on TDRF-1065's case file *Design it with the live agent* runs the real one (`/architecture`).
 11. **Memory** (`/memory`). Ask the graph what else writes `lead_activities.due_at` before anyone
    changes it; play "Code merge" and "Indexing fails" to see how the graph stays honest.
 12. **Skip the night** (top bar). 6 PM → 9 AM in seconds: agents keep working, every decision still
@@ -180,6 +200,7 @@ The trophy in the top bar lists **missions** for each role: short tasks that lan
 | Home | `/` | Role-aware day: waiting for you, while you were away, live work, next mission | Everyone |
 | Requests | `/requests`, `/requests/new`, `/requests/:id` | Departures board, plain-words capture with PII Shield, the case file with readbacks, artifacts behind walls, traceability | Everyone (walls decide what is inside) |
 | Approvals | `/approvals` | Morning list: H0–H6 gates, agent questions, `/confirm`, L2–L4 keys, top-ups, lessons | Everyone (only your decisions) |
+| Architecture (live) | `/architecture`, `/architecture/new`, `/architecture/:id` | Design "Needs architect" work with the team's Architecture Agent: interview, readback, document, H2 sign-off | Developer, tech lead, Head of Tech, pipeline owner |
 | Crew | `/crew`, `/crew/agents/:id`, `/crew/subagents` | Crew map, agent character sheets, shared and exclusive subagents, what they share | Everyone |
 | Team agents | `/team` | What the developers built (POA, its UI/UX Design Agent, the Architecture Agent, the Repo Agent Relay's Context and Build agents): real status, where each fits, coverage of the Blueprint roles, conflicts to settle with recommended answers | Builders and people who run agents: developer, tech lead, Head of Tech, pipeline owner, security |
 | Hangar | `/hangar`, `/hangar/import` | Build an agent step by step, import a team's agent card | Pipeline owner |

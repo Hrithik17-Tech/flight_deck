@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { SimpleFold } from '../../components/SimpleFold';
 import { useRequest } from '../../store/hooks';
+import { LiveArchitectBanner } from '../architecture/LiveArchitectBanner';
 import { LinkButton } from '../../ui/Button';
 import { EmptyState } from '../../ui/Layout';
 import { ArtifactModal } from './detail/ArtifactModal';
@@ -40,6 +41,7 @@ export function RequestDetailPage() {
       <StepTimeline request={request} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">
         <div className="min-w-0">
+          <LiveArchitectBanner request={request} />
           <RightNowPanel request={request} onOpenArtifact={setOpenId} />
           <SimpleFold title="The full record" summary={`${request.messages.length} messages between people, agents and Flight Control, in order.`}>
             <CaseFile request={request} />

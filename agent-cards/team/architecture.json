@@ -16,7 +16,7 @@
     "provider": "bedrock-india",
     "model": "Claude Sonnet 5.5",
     "tier": "balanced",
-    "note": "Team demo runs on the developer’s Claude Code login; in the pipeline it uses the API backend through ask_ai()."
+    "note": "Deployed with the Claude API backend; live in FlightDeck through its server. In the pipeline it moves to ask_ai() on Claude in Bedrock India."
   },
   "work": {
     "starts": [
