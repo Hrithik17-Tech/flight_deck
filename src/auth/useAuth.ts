@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { personaById } from '../data/people';
-import { setApiToken, setUnauthorizedHandler } from '../integrations/api';
+import { setApiToken, setUnauthorizedHandler, wakeApi } from '../integrations/api';
 import { readJson, removeKey, writeJson } from '../store/persist';
 import { useStore } from '../store/useStore';
 import { fetchMe, login, logout, type AuthUser } from './authApi';
@@ -72,6 +72,7 @@ export const useAuth = create<AuthState>()((set, get) => {
       restore: async () => {
         if (!savedToken()) {
           if (get().status === 'checking') signedOut(null);
+          wakeApi();
           return;
         }
         const me = await fetchMe();
