@@ -204,7 +204,7 @@ screens a seat can't open.
   of fifteen steps, and extra detail (the live floor, the full message record, documents, leaderboards, rule lists)
   is folded behind one “Show” line. Tech is one click away (“Show the tech”).
 - **Expert** is everything at once: an **Under the hood** panel on every screen (runs on, data, messages, rules
-  enforced in the real build), all codes and IDs, every panel open, message fields, readbacks, the gateway's SQL,
+  enforced in the real build; fold it once and it stays folded on every screen), all codes and IDs, every panel open, message fields, readbacks, the gateway's SQL,
   agent cards, graph IDs and each automation's rule as YAML.
 
 ## How it works
