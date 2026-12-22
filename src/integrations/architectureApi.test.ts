@@ -35,6 +35,8 @@ describe('the Architecture Agent through FlightDeck’s API', () => {
     await sendAnswers(run.id, [{ id: 'B1', selected: ['A'] }]);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/architecture/runs/${run.id}/answers`);
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body))).toEqual({ answers: [{ id: 'B1', selected: ['A'] }] });
-    expect(await decide(run.id, 'approved', '')).toEqual({ ok: true, data: { decision: 'approved', revising: false } });
+    expect(await decide(run.id, 'approved', '', 2)).toEqual({ ok: true, data: { decision: 'approved', revising: false } });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`/api/architecture/runs/${run.id}/decision`);
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1].body))).toEqual({ decision: 'approved', comment: '', docVersion: 2 });
   });
 });

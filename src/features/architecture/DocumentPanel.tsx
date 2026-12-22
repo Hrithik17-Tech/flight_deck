@@ -1,6 +1,6 @@
 import { CheckCircle2, Download, FileText, Gavel, Loader2, Lock, PencilLine, ShieldCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { DECISION_WORDS } from '../../domain/architecture';
+import { approvalFor, DECISION_WORDS } from '../../domain/architecture';
 import { parseMarkdown, sectionsOf } from '../../domain/markdown';
 import type { ArchApprovalView, ArchDecision, ArchDocument } from '../../integrations/architectureApi';
 import { useExpert } from '../../store/hooks';
@@ -103,7 +103,8 @@ interface DecisionPanelProps {
   why?: string;
   canRevise: boolean;
   sending: boolean;
-  onDecide: (d: ArchDecision, comment: string) => Promise<boolean>;
+  /** Sends the decision for the version on screen (docVersion). */
+  onDecide: (d: ArchDecision, comment: string, docVersion: number) => Promise<boolean>;
   onRevise: (text: string) => Promise<boolean>;
 }
 
@@ -115,7 +116,7 @@ export function DecisionPanel({ approval, docVersion, canDecide, why, canRevise,
   const [comment, setComment] = useState('');
   const [change, setChange] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const decided = approval && (approval.documentVersion === undefined || approval.documentVersion === docVersion) ? approval : undefined;
+  const decided = approvalFor(approval, docVersion);
 
   const press = async (d: ArchDecision) => {
     if (d !== 'approved' && !comment.trim()) {
@@ -123,7 +124,7 @@ export function DecisionPanel({ approval, docVersion, canDecide, why, canRevise,
       return;
     }
     setProblem(null);
-    if (await onDecide(d, comment.trim())) setComment('');
+    if (await onDecide(d, comment.trim(), docVersion)) setComment('');
   };
 
   return (

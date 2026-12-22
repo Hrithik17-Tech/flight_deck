@@ -1,4 +1,4 @@
-import type { ArchDecision, ArchRound, ArchSession, ArchStatus, GivenAnswer, NewDesignInput } from '../integrations/architectureApi';
+import type { ArchApprovalView, ArchDecision, ArchRound, ArchSession, ArchStatus, GivenAnswer, NewDesignInput } from '../integrations/architectureApi';
 import type { RequestItem } from './types';
 
 /**
@@ -53,9 +53,19 @@ export const PHASES = [
 export type PhaseId = (typeof PHASES)[number]['id'];
 
 /** Which phase a run is in, from what the agent has done so far. */
+/** A sign-off counts only for the version it was given on: a revised document waits for its own. */
+export function approvalFor(approval: ArchApprovalView | undefined, docVersion: number | undefined): ArchApprovalView | undefined {
+  return approval && docVersion !== undefined && approval.documentVersion === docVersion ? approval : undefined;
+}
+
+/** After a server error the page keeps looking, more slowly each time: 8 s, 16 s, 32 s, then once a minute. */
+export function retryDelay(failures: number): number {
+  return Math.min(POLL_MS * 2 ** Math.max(1, failures), 60_000);
+}
+
 export function phaseOf(status: ArchStatus, session: ArchSession | null): number {
   if (!session) return 0;
-  if (session.approval?.decision === 'approved') return 5;
+  if (approvalFor(session.approval, session.document?.version)?.decision === 'approved') return 5;
   if (session.document) return 4;
   const rounds = session.events.filter((e) => e.type === 'questions');
   if (rounds.some((e) => e.type === 'questions' && e.round.kind === 'readback')) return status === 'working' ? 3 : 2;

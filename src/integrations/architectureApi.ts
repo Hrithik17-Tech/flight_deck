@@ -129,5 +129,6 @@ export const askRevision = async (id: string, text: string): Promise<ApiResult<u
 
 export const retryRun = async (id: string): Promise<ApiResult<unknown>> => apiCall(`${runPath(id)}/retry`, { method: 'POST', body: {} });
 
-export const decide = async (id: string, decision: ArchDecision, comment: string): Promise<ApiResult<z.infer<typeof DecidedSchema>>> =>
-  checked(await apiCall(`${runPath(id)}/decision`, { method: 'POST', body: { decision, comment } }), DecidedSchema);
+/** The decision names the version the tech lead read; the server refuses it (409 newer_version) if the agent has written a newer one. */
+export const decide = async (id: string, decision: ArchDecision, comment: string, docVersion: number): Promise<ApiResult<z.infer<typeof DecidedSchema>>> =>
+  checked(await apiCall(`${runPath(id)}/decision`, { method: 'POST', body: { decision, comment, docVersion } }), DecidedSchema);
