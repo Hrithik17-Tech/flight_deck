@@ -717,6 +717,15 @@ test('Expert view adds “Under the hood” to every screen; Simple view hides i
   const hood = page.getByRole('region', { name: 'Under the hood' });
   await expect(hood).toBeVisible();
   await expect(hood).toContainText('Step Functions');
+  // Folding it on one screen folds it on every screen, and a reload keeps it folded.
+  await hood.getByRole('button', { name: /Under the hood/ }).click();
+  await expect(hood).not.toContainText('Step Functions');
+  await page.locator('nav[aria-label="Main"]').getByRole('link', { name: /^Requests/ }).click();
+  await expect(hood.getByRole('button', { name: /Under the hood/ })).toHaveAttribute('aria-expanded', 'false');
+  await page.reload();
+  await expect(hood.getByRole('button', { name: /Under the hood/ })).toHaveAttribute('aria-expanded', 'false');
+  await hood.getByRole('button', { name: /Under the hood/ }).click();
+  await expect(hood).toContainText('Rules enforced');
   await page.getByRole('radiogroup', { name: 'How much detail' }).first().getByRole('radio', { name: 'Simple' }).click();
   await expect(hood).toHaveCount(0);
 });
@@ -935,6 +944,6 @@ test('a developer answers the live Architecture Agent; the tech lead signs the d
   await page.goto('/?reset=1&motion=reduced&session=seat-farah&as=farah#/architecture/arch-0a1b2c3d4e');
   await page.getByTestId('arch-approve').click();
   await expect(page.getByTestId('arch-decided')).toContainText('Farah Siddiqui');
-  expect(sent[1]).toEqual({ decision: 'approved', comment: '' });
+  expect(sent[1]).toEqual({ decision: 'approved', comment: '', docVersion: 1 });
   expect(errors).toEqual([]);
 });

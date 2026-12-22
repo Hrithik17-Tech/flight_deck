@@ -65,6 +65,10 @@ redeploy, because the value is written into the page at build time. The API must
 in its `CORS_ORIGINS`; preview builds have their own addresses, so they can sign in only if those are listed
 too. Hash routing keeps every screen on the one `index.html`, so no rewrite rules are needed.
 
+On Render's free plan the API sleeps after 15 quiet minutes. Before the first call, and after a quiet spell, the
+app asks the API's `/healthz` until it answers (`src/integrations/wake.ts`), so people wait a little instead of
+seeing a connection error.
+
 ### The live Opportunity Radar
 
 `#/opportunity-radar` is the live module. Its cards, outside signals, every agent run and each card's history
@@ -225,7 +229,7 @@ screens a seat can't open.
   of fifteen steps, and extra detail (the live floor, the full message record, documents, leaderboards, rule lists)
   is folded behind one “Show” line. Tech is one click away (“Show the tech”).
 - **Expert** is everything at once: an **Under the hood** panel on every screen (runs on, data, messages, rules
-  enforced in the real build), all codes and IDs, every panel open, message fields, readbacks, the gateway's SQL,
+  enforced in the real build; fold it once and it stays folded on every screen), all codes and IDs, every panel open, message fields, readbacks, the gateway's SQL,
   agent cards, graph IDs and each automation's rule as YAML.
 
 ## How it works

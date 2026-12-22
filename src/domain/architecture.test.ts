@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchRound, ArchSession } from '../integrations/architectureApi';
-import { answersFrom, defaultPicks, designFromRequest, needsArchitect, phaseOf, runBadge, setOther, togglePick } from './architecture';
+import { answersFrom, approvalFor, defaultPicks, designFromRequest, needsArchitect, phaseOf, runBadge, setOther, togglePick } from './architecture';
 import { buildScenario } from '../data/scenario';
 
 const round: ArchRound = {
@@ -49,7 +49,19 @@ describe('where a run stands', () => {
     expect(phaseOf('awaiting_input', session({ events: [{ type: 'questions', round: { ...round, kind: 'readback' } }] }))).toBe(2);
     const doc = { filename: 'a.md', markdown: '# A', version: 1, keyDecisions: [], openQuestions: [] };
     expect(phaseOf('completed', session({ document: doc }))).toBe(4);
-    expect(phaseOf('completed', session({ document: doc, approval: { decision: 'approved', decidedBy: 'Farah' } }))).toBe(5);
+    expect(phaseOf('completed', session({ document: doc, approval: { decision: 'approved', decidedBy: 'Farah', documentVersion: 1 } }))).toBe(5);
+    // A sign-off on another version (or on none named) does not finish the run: the new version waits for its own.
+    expect(phaseOf('completed', session({ document: { ...doc, version: 2 }, approval: { decision: 'approved', decidedBy: 'Farah', documentVersion: 1 } }))).toBe(4);
+    expect(phaseOf('completed', session({ document: doc, approval: { decision: 'approved', decidedBy: 'Farah' } }))).toBe(4);
+  });
+
+  it('counts a sign-off only for the version it was given on', () => {
+    const a = { decision: 'approved' as const, decidedBy: 'Farah', documentVersion: 2 };
+    expect(approvalFor(a, 2)).toBe(a);
+    expect(approvalFor(a, 3)).toBeUndefined();
+    expect(approvalFor({ ...a, documentVersion: undefined }, 2)).toBeUndefined();
+    expect(approvalFor(a, undefined)).toBeUndefined();
+    expect(approvalFor(undefined, 2)).toBeUndefined();
   });
 
   it('shows the decision once there is one', () => {
