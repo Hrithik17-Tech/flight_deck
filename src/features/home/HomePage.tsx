@@ -8,9 +8,15 @@ import { RolePanel } from './RolePanel';
 import { SimpleHome } from './SimpleHome';
 import { WaitingForYou } from './WaitingForYou';
 import { WhileAway } from './WhileAway';
+import { LiveHome } from './LiveHome';
 
 /** Simple view: a calm Home (what needs you, your requests). Expert view: every panel, the live floor and the feed. */
 export function HomePage() {
+  return <LiveHome />;
+}
+
+/** The demo Home on made-up data (kept for the story, not routed). */
+export function DemoHomePage() {
   const expert = useExpert();
   if (!expert) return <SimpleHome />;
   return (

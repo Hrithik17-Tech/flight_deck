@@ -30,8 +30,8 @@ const view = (over: Partial<PoaView> = {}): PoaView => ({
 });
 
 const openPage = () => render(
-  <MemoryRouter initialEntries={['/poa/RUN-AB12CD']}>
-    <Routes><Route path="/poa/:id" element={<PoaRequestPage />} /></Routes>
+  <MemoryRouter initialEntries={['/requests/RUN-AB12CD']}>
+    <Routes><Route path="/requests/:id" element={<PoaRequestPage />} /></Routes>
   </MemoryRouter>,
 );
 
@@ -111,6 +111,6 @@ describe('the Architecture screen when its agent is not set up', () => {
     expect(await screen.findByTestId('arch-not-configured')).toHaveTextContent('FlightDeck’s server needs ARCH_AGENT_URL and ARCH_AGENT_KEY');
     expect(screen.getByText('The Architecture Agent is not connected yet')).toBeInTheDocument();
     expect(screen.getByText(/reach the Architecture Agent through POA/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Open Ask POA/ })).toHaveAttribute('href', '/poa');
+    expect(screen.getByRole('link', { name: /Open Requests/ })).toHaveAttribute('href', '/requests');
   });
 });

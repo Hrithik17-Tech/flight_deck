@@ -1,5 +1,5 @@
 import {
-  Bot, ClipboardList, DraftingCompass, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radar, ScrollText, Send, SlidersHorizontal, Trophy, Warehouse, Zap, type LucideIcon,
+  Bot, DraftingCompass, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radar, ScrollText, Send, SlidersHorizontal, Trophy, Warehouse, Zap, type LucideIcon,
 } from 'lucide-react';
 import { isSuperAdminPath, OPPORTUNITY_RADAR_PATH } from '../domain/screens';
 
@@ -22,8 +22,7 @@ export const NAV: NavGroup[] = [
     label: 'Work',
     items: [
       { to: '/', label: 'Home', hint: 'Your day at a glance', icon: Home },
-      { to: '/requests', label: 'Requests', hint: 'Every ask, start to finish', icon: ClipboardList },
-      { to: '/poa', label: 'Ask POA', hint: 'Real requests to the agents', icon: Send },
+      { to: '/requests', label: 'Requests', hint: 'Ask POA, follow it to live', icon: Send },
       { to: '/approvals', label: 'Approvals', hint: 'Waiting for your yes', icon: Inbox, badge: 'inbox' },
       { to: '/architecture', label: 'Architecture', hint: 'Design with the agent, live', icon: DraftingCompass },
     ],

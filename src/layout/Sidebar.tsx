@@ -2,20 +2,19 @@ import { motion } from 'framer-motion';
 import { ChevronDown, Lock, PanelLeftClose, Plane, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { actionableCount } from '../store/selectors';
 import { ROLES } from '../domain/roles';
 import type { Role } from '../domain/types';
 import { useActions, useCanOpen, useExpert, usePersona } from '../store/hooks';
 import { IconButton } from '../ui/Button';
-import { useStore } from '../store/useStore';
 import { cn } from '../ui/cn';
 import { useSuperAdmin } from '../auth/useAuth';
 import { isSuperAdminPath, SUPER_ADMIN_PATHS } from '../domain/screens';
 import { NAV, SEAT_NAV, type NavGroup, type NavItem } from './nav';
+import { usePoaWaitingCount } from '../features/poa/usePoaWaiting';
 
+/** What POA's requests wait on the signed-in person for (real data from FlightDeck's server). */
 function InboxBadge() {
-  const persona = usePersona();
-  const count = useStore((s) => actionableCount(s.sim, persona));
+  const count = usePoaWaitingCount();
   if (!count) return null;
   return (
     <motion.span key={count} initial={{ scale: 0.6 }} animate={{ scale: 1 }} className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-bad px-1.5 text-[11px] font-bold text-white">

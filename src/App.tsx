@@ -1,4 +1,4 @@
-import { HashRouter, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { ApprovalsPage } from './features/approvals/ApprovalsPage';
 import { ArchitecturePage } from './features/architecture/ArchitecturePage';
 import { ArchRunPage } from './features/architecture/ArchRunPage';
@@ -19,9 +19,6 @@ import { PoaNewRequestPage } from './features/poa/PoaNewRequestPage';
 import { PoaRequestPage } from './features/poa/PoaRequestPage';
 import { PoaRequestsPage } from './features/poa/PoaRequestsPage';
 import { NotFoundPage } from './features/PageStub';
-import { NewRequestPage } from './features/requests/NewRequestPage';
-import { RequestDetailPage } from './features/requests/RequestDetailPage';
-import { RequestsPage } from './features/requests/RequestsPage';
 import { LiveRadarPage } from './features/radar/live/LiveRadarPage';
 import { RadarUnderstandPage } from './features/radar/RadarUnderstandPage';
 import { RoadmapPage } from './features/roadmap/RoadmapPage';
@@ -33,6 +30,12 @@ import { ContextPage } from './features/radar/context/ContextPage';
 import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
 
+/** Links from before Requests and Ask POA were one screen. */
+function OldPoaLink() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/requests/${encodeURIComponent(id)}`} replace />;
+}
+
 /** Hash routing, so the single-file build works from any static host (Render static site) or folder. Sign-in first. */
 export function App() {
   return (
@@ -42,12 +45,12 @@ export function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/welcome" element={<WelcomePage />} />
-            <Route path="/requests" element={<RequestsPage />} />
-            <Route path="/requests/new" element={<NewRequestPage />} />
-            <Route path="/requests/:id" element={<RequestDetailPage />} />
-            <Route path="/poa" element={<PoaRequestsPage />} />
-            <Route path="/poa/new" element={<PoaNewRequestPage />} />
-            <Route path="/poa/:id" element={<PoaRequestPage />} />
+            <Route path="/requests" element={<PoaRequestsPage />} />
+            <Route path="/requests/new" element={<PoaNewRequestPage />} />
+            <Route path="/requests/:id" element={<PoaRequestPage />} />
+            <Route path="/poa" element={<Navigate to="/requests" replace />} />
+            <Route path="/poa/new" element={<Navigate to="/requests/new" replace />} />
+            <Route path="/poa/:id" element={<OldPoaLink />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
             {/* Live: the team's Architecture Agent through FlightDeck's API. */}
             <Route path="/architecture" element={<ArchitecturePage />} />

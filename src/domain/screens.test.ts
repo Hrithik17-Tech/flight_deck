@@ -28,7 +28,7 @@ describe('screenForPath', () => {
 
 describe('screens per seat', () => {
   it('gives a requester only the everyday screens', () => {
-    expect(ids('requester')).toEqual(['home', 'requests', 'poa', 'approvals', 'crew']);
+    expect(ids('requester')).toEqual(['home', 'requests', 'approvals', 'crew']);
   });
 
   it('gives the pipeline owner every screen', () => {

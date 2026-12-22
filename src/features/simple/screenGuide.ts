@@ -26,24 +26,24 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
     words: [AGENT, FLIGHT_CONTROL],
   },
   {
-    path: '/requests',
+    path: '/requests/board',
     what: 'Every request, from the first message to the day it goes live.',
     steps: ['Search or filter to find a request.', 'Open one to see where it is and who it waits for.', 'Press “New request” to ask for something.'],
     words: [['TDRF-1042', 'the request’s number, so everyone talks about the same thing.']],
   },
   {
-    path: '/poa',
+    path: '/requests',
     what: 'Real requests to POA and the team’s agents, and what they wait for.',
     steps: ['Press “New request” to ask POA for something.', 'Open a request to answer POA’s questions or approve its plan.', 'If your seat can’t decide something, the card says who can.'],
     words: [['POA', 'the agent that reads a request, asks what it needs, plans it and hands it to the other agents.'], AGENT],
   },
   {
-    path: '/poa/new',
+    path: '/requests/new',
     what: 'Ask POA for something real, the way you would message a colleague.',
     steps: ['Give it a short name.', 'Paste the requirement or describe it in your words.', 'Press “Send to POA”, then answer its questions on the next page.'],
   },
   {
-    path: '/requests/new',
+    path: '/requests/board/new',
     what: 'Ask for a change the way you would message a colleague.',
     steps: ['Write what you need in your own words. Several needs in one message is fine.', 'Phone numbers and other personal details are removed before anything is saved.', 'We show what we found: you tick what you want done.'],
     words: [['PII Shield', 'removes personal details, like phone numbers, automatically.']],

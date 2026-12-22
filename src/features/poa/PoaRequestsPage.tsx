@@ -35,9 +35,9 @@ export function PoaRequestsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Ask POA"
+        eyebrow="Requests"
         icon={<Send size={14} />}
-        title="Real requests to the agents"
+        title="Ask POA, follow it to live"
         lede={
           expert
             ? 'FlightDeck’s server passes each request and decision to POA’s agent in TLE’s Open WebUI (delulu-poa), on your behalf. POA runs its usual process: questions, plan approval, then the team’s agents. FlightDeck’s rules decide who answers what.'
@@ -46,7 +46,7 @@ export function PoaRequestsPage() {
         actions={
           <div className="flex gap-2">
             <Button variant="ghost" icon={<RefreshCw size={15} />} onClick={() => void load()}>Refresh</Button>
-            {me?.can.raise !== false && <LinkButton to="/poa/new" variant="primary" icon={<Plus size={15} />}>New request</LinkButton>}
+            {me?.can.raise !== false && <LinkButton to="/requests/new" variant="primary" icon={<Plus size={15} />}>New request</LinkButton>}
           </div>
         }
       />
@@ -66,7 +66,7 @@ export function PoaRequestsPage() {
           icon={<Send size={20} />}
           title={me?.can.seeAll ? 'No requests to POA yet' : 'You haven’t asked POA for anything yet'}
           body="A request goes to POA’s agent in Open WebUI. It reads it, asks what it needs, and the team’s agents do the work."
-          action={me?.can.raise !== false ? <LinkButton to="/poa/new" variant="primary" icon={<Plus size={15} />}>New request</LinkButton> : undefined}
+          action={me?.can.raise !== false ? <LinkButton to="/requests/new" variant="primary" icon={<Plus size={15} />}>New request</LinkButton> : undefined}
         />
       )}
 
@@ -86,7 +86,7 @@ export function PoaRequestsPage() {
 
 function RequestCard({ r }: { r: PoaRequest }) {
   return (
-    <Link to={`/poa/${r.requestId}`} className="block">
+    <Link to={`/requests/${r.requestId}`} className="block">
       <Card interactive className="h-full">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={statusTone(r.status)}>{statusLabel(r.status)}</Badge>

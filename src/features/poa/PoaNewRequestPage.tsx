@@ -8,6 +8,7 @@ import { Card } from '../../ui/Card';
 import { Field, inputClass } from '../../ui/Controls';
 import { cn } from '../../ui/cn';
 import { PageHeader } from '../../ui/Layout';
+import { refreshPoaWaiting } from './usePoaWaiting';
 
 const MAX_DESCRIPTION = 24_000;
 
@@ -40,14 +41,15 @@ export function PoaNewRequestPage() {
     setBusy(false);
     if (!r.ok) return setProblem(r.message);
     toast({ tone: 'good', title: `Request ${r.data.request.requestId} is with POA`, body: 'POA is reading it. Its questions show on the request’s page.' });
-    navigate(`/poa/${r.data.request.requestId}`);
+    void refreshPoaWaiting();
+    navigate(`/requests/${r.data.request.requestId}`);
   };
 
   const blocked = me !== null && (!me.connected || !me.can.raise);
 
   return (
     <div className="space-y-6">
-      <Link to="/poa" className="inline-flex items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"><ArrowLeft size={14} /> All requests to POA</Link>
+      <Link to="/requests" className="inline-flex items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"><ArrowLeft size={14} /> All requests</Link>
       <PageHeader eyebrow="Ask POA · new request" icon={<Send size={14} />} title="What do you need?" lede="Write it the way you would message a colleague: who uses it, what it must do, rules and limits. POA reads it, asks what is missing, and plans it with the team’s agents." />
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <Card>

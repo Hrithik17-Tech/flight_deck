@@ -77,10 +77,26 @@ const Me = z.object({
 });
 export type PoaMe = z.infer<typeof Me>;
 
+const WaitingItem = z.object({
+  requestId: z.string(),
+  title: z.string(),
+  status: z.string(),
+  /** Who raised the request. */
+  askedBy: z.string(),
+  id: z.string(),
+  kind: z.string(),
+  question: z.string(),
+  /** Plain words: who decides this kind. */
+  who: z.string(),
+});
+/** One thing a person is waiting on: a question or decision on a request they may see, that they may answer. */
+export type PoaWaitingItem = z.infer<typeof WaitingItem>;
+
 const ListSchema = z.object({ requests: z.array(Request) });
 const RaisedSchema = z.object({ request: Request });
 const ViewSchema = z.object({ view: View });
 const ResultSchema = z.object({ result: z.unknown() });
+const WaitingSchema = z.object({ items: z.array(WaitingItem), count: z.number(), at: z.string() });
 
 const BAD_ANSWER = 'FlightDeck’s server answered in a way this page does not understand. Reload the page.';
 
@@ -115,3 +131,6 @@ export const decidePoa = async (rid: string, questionId: string, decision: strin
 export const cancelPoa = async (rid: string, reason: string): Promise<ApiResult<z.infer<typeof ResultSchema>>> =>
   checked(await apiCall(`${id(rid)}/cancel`, { method: 'POST', body: { reason }, timeoutMs: WRITE_TIMEOUT_MS }), ResultSchema);
 
+/** Everything POA waits on this person for, across their requests (one shared read of POA on the server). */
+export const poaWaiting = async (fresh = false): Promise<ApiResult<z.infer<typeof WaitingSchema>>> =>
+  checked(await apiCall(`/api/poa/waiting${fresh ? '?fresh=1' : ''}`, { timeoutMs: READ_TIMEOUT_MS }), WaitingSchema);

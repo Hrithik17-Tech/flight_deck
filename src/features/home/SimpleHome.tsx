@@ -21,6 +21,8 @@ import { RolePanel } from './RolePanel';
 import { targetOf } from './WaitingForYou';
 import type { InboxItem } from '../../store/selectors';
 import { WhileAway } from './WhileAway';
+import { PoaWaitingSection } from '../poa/PoaWaiting';
+import { usePoaWaitingCount } from '../poa/usePoaWaiting';
 
 /**
  * Simple view's Home: one sentence that says what needs you, a few big cards with one button each,
@@ -202,7 +204,7 @@ export function SimpleHome() {
   const mine = useMyRequests();
   const todo = inbox.filter((i) => i.canAct);
   const first = persona.name.split(' ')[0];
-  const n = todo.length;
+  const n = todo.length + usePoaWaitingCount();
   return (
     <div className="space-y-5">
       <header>
@@ -216,6 +218,8 @@ export function SimpleHome() {
           {n === 0 ? 'Nothing needs you right now.' : `${n === 1 ? 'One thing needs' : `${n} things need`} you today.`} Everything else is moving on its own.
         </p>
       </header>
+
+      <PoaWaitingSection limit={4} quiet />
 
       <div className="grid gap-4 lg:grid-cols-3">
         {todo.length === 0 && <AllClear />}

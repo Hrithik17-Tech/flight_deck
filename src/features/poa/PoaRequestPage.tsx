@@ -15,6 +15,7 @@ import { QuestionRound } from '../architecture/QuestionRound';
 import { archRounds, isArchQuestion, poaAnswers, type PoaArchRound } from './archRound';
 import { PoaQuestionCard } from './PoaQuestionCard';
 import { agentLabel, decisionLabel, isOver, kindLabel, since, statusLabel, statusTone } from './poaWords';
+import { refreshPoaWaiting } from './usePoaWaiting';
 
 /**
  * Each look asks POA's agent (a model call), so the page looks again only once a minute, only while seen, and never
@@ -72,6 +73,7 @@ export function PoaRequestPage() {
     if (!r.ok && mayStillHappen(r)) {
       // the answer may have reached POA before the time ran out: never say it did not
       toast({ tone: 'info', title: 'Still checking, reload in a minute', body: 'POA may already have it. Reload in a minute to see whether it went through before sending it again.' });
+      void refreshPoaWaiting();
       return false;
     }
     if (!r.ok) {
@@ -80,6 +82,7 @@ export function PoaRequestPage() {
       return false;
     }
     toast({ tone: 'good', title: done, body: 'Sent to POA under your name.' });
+    void refreshPoaWaiting();
     if (questionId) setAnswered((cur) => [...cur, questionId]);
     await fetchView(true);
     return true;
@@ -244,7 +247,7 @@ function problemText(p: unknown): string {
 }
 
 function BackLink() {
-  return <Link to="/poa" className="inline-flex items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"><ArrowLeft size={14} /> All requests to POA</Link>;
+  return <Link to="/requests" className="inline-flex items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"><ArrowLeft size={14} /> All requests</Link>;
 }
 
 function CancelModal({ open, busy, onClose, onCancel }: { open: boolean; busy: boolean; onClose: () => void; onCancel: (reason: string) => Promise<void> }) {

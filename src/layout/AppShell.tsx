@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import { cn } from '../ui/cn';
 import { Toaster } from '../ui/Toaster';
+import { PoaWaitingNotifier } from '../features/poa/PoaWaiting';
 import { SimClockDriver, ThemeEffect } from './Effects';
 import { MissionCelebration, MissionsDrawer } from './Missions';
 import { NightReportModal } from './NightReport';
@@ -72,6 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MissionCelebration />
       <NightReportModal />
       <Toaster />
+      <PoaWaitingNotifier />
     </div>
   );
 }

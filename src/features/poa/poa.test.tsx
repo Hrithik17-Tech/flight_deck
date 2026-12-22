@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answerPoa, cancelPoa, decidePoa, loadPoaRequest, raisePoaRequest, type PoaQuestion } from '../../integrations/poaApi';
+import { answerPoa, cancelPoa, decidePoa, loadPoaRequest, poaWaiting, raisePoaRequest, type PoaQuestion, type PoaWaitingItem } from '../../integrations/poaApi';
+import { newlyWaiting } from './PoaWaiting';
 import { clarifyItems, PoaQuestionCard, startPicked } from './PoaQuestionCard';
 import { decisionLabel, isOver, kindLabel, needsWords, since, statusLabel, statusTone } from './poaWords';
 
@@ -45,10 +46,12 @@ describe('requests to POA go through FlightDeck’s server only', () => {
     await decidePoa('RUN-AB12CD', 'Q-plan-v1', 'reject', 'Split the report task');
     await cancelPoa('RUN-AB12CD', 'test over');
     await loadPoaRequest('RUN-AB12CD', true);
+    await poaWaiting();
+    await poaWaiting(true);
     const urls = f.mock.calls.map((c) => c[0]);
     expect(urls).toEqual([
       '/api/poa/requests', '/api/poa/requests/RUN-AB12CD/answer', '/api/poa/requests/RUN-AB12CD/decide',
-      '/api/poa/requests/RUN-AB12CD/cancel', '/api/poa/requests/RUN-AB12CD?fresh=1',
+      '/api/poa/requests/RUN-AB12CD/cancel', '/api/poa/requests/RUN-AB12CD?fresh=1', '/api/poa/waiting', '/api/poa/waiting?fresh=1',
     ]);
     expect(JSON.parse(String(f.mock.calls[2]![1]!.body))).toEqual({ questionId: 'Q-plan-v1', decision: 'reject', note: 'Split the report task' });
   });
@@ -126,5 +129,20 @@ describe('a question from POA', () => {
     fireEvent.change(screen.getByLabelText('WCAG level?'), { target: { value: 'WCAG 2.1 AA' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send my answers' }));
     await waitFor(() => expect(decide).toHaveBeenCalledWith(clarify, 'answer', 'AMB-001: The store manager\nMISS-001: WCAG 2.1 AA'));
+  });
+});
+
+describe('telling people what POA waits on them for', () => {
+  const item = (requestId: string, id: string, kind = 'plan_approval'): PoaWaitingItem =>
+    ({ requestId, title: 'Batch year on profile', status: 'AWAITING_PLAN_APPROVAL', askedBy: 'ASHA', id, kind, question: 'Approve the plan', who: 'H2' });
+
+  it('announces only what started waiting since the last read, never what already waited when the app opened', () => {
+    expect(newlyWaiting(null, [item('RUN-A1B2', 'Q-plan-v1')])).toBeNull();
+    const before = new Set(['RUN-A1B2:ASK-1']);
+    expect(newlyWaiting(before, [item('RUN-A1B2', 'ASK-1', 'scope')])).toBeNull();
+    expect(newlyWaiting(before, [item('RUN-A1B2', 'ASK-1', 'scope'), item('RUN-A1B2', 'Q-plan-v1')])).toEqual({
+      title: 'POA needs you: approve the plan', body: 'Batch year on profile (RUN-A1B2). It is in Approvals.',
+    });
+    expect(newlyWaiting(new Set(), [item('RUN-A1B2', 'Q-plan-v1'), item('RUN-C3D4', 'ASK-2', 'scope')])?.title).toBe('POA needs you on 2 things');
   });
 });

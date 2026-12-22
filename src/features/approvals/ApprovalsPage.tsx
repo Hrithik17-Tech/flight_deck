@@ -14,6 +14,8 @@ import { LessonCard, TableCardCard, TopUpCard } from './cards/OtherCards';
 import { BlockedGateCard, ConfirmCard, GateCard, PickCard, QuestionCard } from './cards/RequestCards';
 import { WaitingOnOthers } from './WaitingOnOthers';
 import { primaryAgentId } from '../../domain/engine/steps';
+import { PoaWaitingSection } from '../poa/PoaWaiting';
+import { usePoaWaitingCount } from '../poa/usePoaWaiting';
 
 function ItemCard({ item }: { item: InboxItem }) {
   switch (item.kind) {
@@ -61,8 +63,27 @@ function Explainer() {
   );
 }
 
-/** "Your morning list": everything waiting for this person, grouped, due date first. */
+/** Approvals from real data: every question and decision POA's requests wait on this person for. */
 export function ApprovalsPage() {
+  const now = useNow();
+  const persona = usePersona();
+  const waiting = usePoaWaitingCount();
+  return (
+    <>
+      <PageHeader
+        eyebrow={`Waiting for your yes · ${fmtDay(now)}`}
+        icon={<Inbox size={14} />}
+        title={waiting ? `${waiting} thing${waiting > 1 ? 's' : ''} waiting for you` : 'All clear'}
+        lede={`As ${ROLES[persona.role].label.toLowerCase()}: only what your seat may answer or approve. FlightDeck checks POA every minute and tells you when something new arrives.`}
+      />
+      <PoaWaitingSection />
+      <Explainer />
+    </>
+  );
+}
+
+/** The demo morning list on made-up data (kept for the story, not routed). */
+export function DemoApprovalsPage() {
   const sim = useStore((s) => s.sim);
   const persona = usePersona();
   const now = useNow();
