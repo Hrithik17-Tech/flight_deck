@@ -712,4 +712,6 @@ export interface Prefs {
   soundOn: boolean;
   /** Wide screens: the left menu is docked open (true) or hidden (false). */
   sidebar: boolean;
+  /** Expert view: the "Under the hood" panel is open (true) or folded to its header (false), on every screen. */
+  techOpen: boolean;
 }
