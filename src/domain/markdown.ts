@@ -36,7 +36,8 @@ const cells = (l: string): string[] => l.trim().replace(/^\|/, '').replace(/\|$/
 const LIST = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/;
 
 export function parseMarkdown(md: string): MdBlock[] {
-  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  // U+2028/U+2029 are line breaks to a regex's `.` but not to split('\n'): as spaces they can never stall a line.
+  const lines = md.replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, ' ').split('\n');
   const out: MdBlock[] = [];
   const ids = new Map<string, number>();
   let i = 0;
@@ -112,7 +113,10 @@ export function parseMarkdown(md: string): MdBlock[] {
       out.push({ kind: 'list', ordered, items });
       continue;
     }
-    const para: string[] = [];
+    // A paragraph always takes the line it starts on (no block above matched it), so the parser always moves
+    // forward, even on a line a block test half-matches.
+    const para: string[] = [line.trim()];
+    i += 1;
     while (i < lines.length) {
       const l = lines[i] ?? '';
       if (!l.trim() || /^(#{1,6})\s/.test(l) || /^\s*(```|~~~)/.test(l) || LIST.test(l) || /^\s*>/.test(l) || (isTableRow(l) && isDivider(lines[i + 1] ?? ''))) break;

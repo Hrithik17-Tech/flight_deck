@@ -944,6 +944,6 @@ test('a developer answers the live Architecture Agent; the tech lead signs the d
   await page.goto('/?reset=1&motion=reduced&session=seat-farah&as=farah#/architecture/arch-0a1b2c3d4e');
   await page.getByTestId('arch-approve').click();
   await expect(page.getByTestId('arch-decided')).toContainText('Farah Siddiqui');
-  expect(sent[1]).toEqual({ decision: 'approved', comment: '' });
+  expect(sent[1]).toEqual({ decision: 'approved', comment: '', docVersion: 1 });
   expect(errors).toEqual([]);
 });

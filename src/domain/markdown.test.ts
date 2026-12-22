@@ -46,4 +46,20 @@ describe('the document’s markdown', () => {
     expect(parts.filter((p) => p.kind === 'link')).toEqual([{ kind: 'link', text: 'docs', href: 'https://x.in' }]);
     expect(parts.map((p) => p.text).join('')).toContain('<b>hi</b>');
   });
+
+  it('always moves forward, even on a heading with a hidden line separator (U+2028)', () => {
+    const blocks = parseMarkdown('# Title\u2028with a separator\n\nText after.\u2029More.');
+    expect(blocks[0]).toMatchObject({ kind: 'heading', level: 1, text: 'Title with a separator' });
+    expect(blocks[1]).toEqual({ kind: 'paragraph', text: 'Text after. More.' });
+  });
+
+  it('finishes on any mix of block starts and odd characters', () => {
+    const bits = ['#', '# ', '## x', '```', '~~~', '|a|', '|--|', '> q', '- i', '1. i', '---', '\u2028', '\u2029', '\u0085', '\t', 'text', ' ', '*', '|'];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
+    for (let n = 0; n < 300; n += 1) {
+      const md = Array.from({ length: 12 }, () => Array.from({ length: 1 + (next() % 3) }, () => bits[next() % bits.length]).join('')).join('\n');
+      expect(Array.isArray(parseMarkdown(md))).toBe(true);
+    }
+  });
 });
