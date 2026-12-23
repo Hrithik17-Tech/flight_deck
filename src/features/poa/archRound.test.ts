@@ -3,7 +3,7 @@ import type { PoaQuestion } from '../../integrations/poaApi';
 import { archRounds, isArchQuestion, poaAnswers } from './archRound';
 
 const q = (id: string, ref: string, order: number, extra: Partial<PoaQuestion> = {}, ctx: Record<string, unknown> = {}): PoaQuestion => ({
-  id, source: 'team', kind: 'arch_question', prompt: `Architecture question ${order} [${ref}]`, multi: false, allowText: true,
+  id, people: [], source: 'team', kind: 'arch_question', prompt: `Architecture question ${order} [${ref}]`, multi: false, allowText: true,
   options: [
     { id: '1', label: 'Modular monolith (Recommended)', detail: 'one deployable', suggested: true },
     { id: '2', label: 'Microservices', detail: 'many services', suggested: false },

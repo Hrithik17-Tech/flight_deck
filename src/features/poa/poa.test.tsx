@@ -16,12 +16,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 const scope: PoaQuestion = {
   id: 'ASK-1', source: 'team', kind: 'scope', prompt: 'What should we build now?', multi: true, allowText: true, context: {},
-  who: 'The person who asked, or a product owner', canAnswer: true,
+  who: 'The person who asked, or a product owner', canAnswer: true, people: [],
   options: [{ id: 'R-001', label: 'Orders', detail: 'MUST', suggested: false }, { id: 'R-002', label: 'Invoices', detail: 'MUST', suggested: true }],
 };
 const plan: PoaQuestion = {
   id: 'Q-plan-v1', source: 'gate', kind: 'plan_approval', prompt: 'Approve the plan', multi: false, allowText: true,
-  context: { tasks: ['Orders API', 'Invoices UI'] }, who: 'A product owner or a tech lead (H2)', canAnswer: true,
+  context: { tasks: ['Orders API', 'Invoices UI'] }, who: 'A product owner or a tech lead (H2)', canAnswer: true, people: [],
   options: [{ id: 'approve', label: 'approve', detail: '', suggested: false }, { id: 'reject', label: 'reject', detail: '', suggested: false }],
 };
 
@@ -106,7 +106,7 @@ describe('a question from POA', () => {
   it('gives each clarification its own answer and sends POA one line per answered id', async () => {
     const clarify: PoaQuestion = {
       id: 'Q-clarify-r1', source: 'gate', kind: 'clarification', prompt: 'Before planning, POA needs answers.', multi: false, allowText: true,
-      who: 'The person who asked, or a product owner', canAnswer: true,
+      who: 'The person who asked, or a product owner', canAnswer: true, people: [],
       options: [{ id: 'answer', label: 'answer', detail: '', suggested: false }, { id: 'proceed_with_assumptions', label: 'proceed_with_assumptions', detail: '', suggested: false }],
       context: {
         items: [
@@ -141,8 +141,8 @@ describe('telling people what POA waits on them for', () => {
     const before = new Set(['RUN-A1B2:ASK-1']);
     expect(newlyWaiting(before, [item('RUN-A1B2', 'ASK-1', 'scope')])).toBeNull();
     expect(newlyWaiting(before, [item('RUN-A1B2', 'ASK-1', 'scope'), item('RUN-A1B2', 'Q-plan-v1')])).toEqual({
-      title: 'POA needs you: approve the plan', body: 'Batch year on profile (RUN-A1B2). It is in Approvals.',
+      title: 'FlightDeck needs you: approve the plan', body: 'Batch year on profile (RUN-A1B2). It is in Approvals.',
     });
-    expect(newlyWaiting(new Set(), [item('RUN-A1B2', 'Q-plan-v1'), item('RUN-C3D4', 'ASK-2', 'scope')])?.title).toBe('POA needs you on 2 things');
+    expect(newlyWaiting(new Set(), [item('RUN-A1B2', 'Q-plan-v1'), item('RUN-C3D4', 'ASK-2', 'scope')])?.title).toBe('FlightDeck needs you on 2 things');
   });
 });

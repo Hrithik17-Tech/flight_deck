@@ -6,7 +6,7 @@ const STATUS: Record<string, [label: string, tone: Tone]> = {
   RECEIVED: ['Received', 'accent'],
   INTAKE_DONE: ['Reading it', 'accent'],
   AWAITING_INTAKE_REVIEW: ['A file needs a look', 'person'],
-  AWAITING_CLARIFICATION: ['POA has questions', 'person'],
+  AWAITING_CLARIFICATION: ['FlightDeck has questions', 'person'],
   REQUIREMENTS_ACCEPTED: ['Understood', 'accent'],
   AWAITING_REQUESTER: ['Waiting for an answer', 'person'],
   SCOPE_CONFIRMED: ['What to build: decided', 'accent'],
@@ -47,8 +47,8 @@ const KIND: Record<string, string> = {
   agent_question: 'An agent asks',
   arch_approval: 'Approve the architecture',
   jira_confirm: 'Confirm the tickets',
-  clarification: 'POA’s questions',
-  intake_review: 'A file POA could not read well',
+  clarification: 'FlightDeck’s questions',
+  intake_review: 'A file FlightDeck could not read well',
   plan_approval: 'Approve the plan',
   design_review: 'Review a design',
   blocked_task: 'A task is stuck',
@@ -83,7 +83,7 @@ export function decisionVariant(d: string): 'good' | 'danger' | 'secondary' {
 }
 
 const AGENT: Record<string, string> = {
-  poa: 'POA',
+  poa: 'FlightDeck',
   memory: 'Memory agent',
   architecture: 'Architecture agent',
   jira: 'Jira agent',
@@ -105,4 +105,68 @@ export function since(iso: string, now = Date.now()): string {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86_400) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86_400)} d ago`;
+}
+
+/**
+ * A request's journey, as the person who asked sees it: six steps, each with what happens in it and who acts.
+ * POA's many statuses fall into one step each; a cancelled or stopped request keeps the step it reached.
+ */
+export interface JourneyStep {
+  key: 'asked' | 'understand' | 'plan' | 'build' | 'check' | 'done';
+  label: string;
+  /** What happens in this step, and who acts, in plain words. */
+  what: string;
+}
+
+export const JOURNEY: readonly JourneyStep[] = [
+  { key: 'asked', label: 'Asked', what: 'You describe what you need. FlightDeck reads it, with any files you attach.' },
+  { key: 'understand', label: 'Understood', what: 'FlightDeck asks what it must know: what to build first and which project. The person who asked (or a product owner) answers.' },
+  { key: 'plan', label: 'Plan approved', what: 'FlightDeck plans the work in tasks. A product owner or a tech lead approves the plan, or rejects it with feedback. Never the person who asked.' },
+  { key: 'build', label: 'Built', what: 'The team’s agents work: architecture (a tech lead or the Head of Technology approves it), Jira tickets (a product owner or tech lead confirms), coding and testing.' },
+  { key: 'check', label: 'Checked', what: 'The work is checked against what you asked for; a person may be asked to check something by hand.' },
+  { key: 'done', label: 'Delivered', what: 'The change is merged and, for an app, put live. The link shows here.' },
+];
+
+const STEP_OF: Record<string, JourneyStep['key']> = {
+  RECEIVED: 'asked', INTAKE_DONE: 'asked', AWAITING_INTAKE_REVIEW: 'asked',
+  AWAITING_CLARIFICATION: 'understand', REQUIREMENTS_ACCEPTED: 'understand', AWAITING_REQUESTER: 'understand',
+  SCOPE_CONFIRMED: 'understand', PROJECT_CONFIRMED: 'understand', AWAITING_MEMORY: 'understand', MEMORY_CHECKED: 'understand',
+  GAP_ANALYSED: 'plan', PLANNED: 'plan', AWAITING_PLAN_APPROVAL: 'plan', PLAN_INVALID: 'plan',
+  PLAN_APPROVED: 'build', CONTRACTS_ISSUED: 'build', EXECUTING: 'build', HANDED_OFF: 'build',
+  VERIFYING: 'check',
+  COMPLETED: 'done', DELIVERED: 'done', DEPLOYED: 'done',
+};
+
+/** Which step a status is in (0-5). A cancelled or failed request: the step of the last status before it. */
+export function journeyIndex(status: string, before = ''): number {
+  const key = STEP_OF[status] ?? STEP_OF[before] ?? 'asked';
+  return JOURNEY.findIndex((s) => s.key === key);
+}
+
+/** One line of a request's history, in plain words. */
+export function historyText(e: { kind: string; actorName: string; questionKind: string; decision: string; note: string }): { title: string; detail: string } {
+  const who = e.actorName || 'Someone';
+  switch (e.kind) {
+    case 'raised':
+      return { title: `${who} sent the request to FlightDeck`, detail: '' };
+    case 'answered':
+      return { title: `${who} answered “${kindLabel(e.questionKind)}”`, detail: [e.decision, e.note].filter(Boolean).join(' · ') };
+    case 'decided': {
+      const verb: Record<string, string> = { approve: 'approved', reject: 'rejected', changes: 'asked for changes to', accept: 'accepted', cancel: 'stopped',
+        retry: 'asked to retry', continue: 'let continue', answer: 'answered', proceed_with_assumptions: 'let FlightDeck go ahead with assumptions on' };
+      const v = verb[e.decision] ?? decisionLabel(e.decision).toLowerCase();
+      return { title: `${who} ${v} “${kindLabel(e.questionKind)}”`, detail: e.note };
+    }
+    case 'cancelled':
+      return { title: `${who} cancelled the request`, detail: e.note ? `Reason: ${e.note}` : '' };
+    case 'moved':
+      return { title: `FlightDeck: ${statusLabel(e.decision)}`, detail: e.note && !/^[A-Z0-9_]+$/.test(e.note) ? e.note : '' };
+    default:
+      return { title: `${who}: ${e.kind}`, detail: e.note };
+  }
+}
+
+/** The last decision that sent work back (reject, changes) with its words: the feedback POA works from now. */
+export function lastFeedback<T extends { kind: string; decision: string; note: string }>(history: readonly T[]): T | undefined {
+  return [...history].reverse().find((e) => e.kind === 'decided' && ['reject', 'changes'].includes(e.decision) && e.note);
 }

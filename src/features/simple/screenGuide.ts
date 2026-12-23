@@ -33,14 +33,14 @@ export const SCREEN_GUIDES: readonly ScreenGuide[] = [
   },
   {
     path: '/requests',
-    what: 'Real requests to POA and the team’s agents, and what they wait for.',
-    steps: ['Press “New request” to ask POA for something.', 'Open a request to answer POA’s questions or approve its plan.', 'If your seat can’t decide something, the card says who can.'],
-    words: [['POA', 'the agent that reads a request, asks what it needs, plans it and hands it to the other agents.'], AGENT],
+    what: 'Real requests and the team’s agents, and what they wait for.',
+    steps: ['Press “New request” to ask FlightDeck for something.', 'Open a request to answer FlightDeck’s questions or approve its plan.', 'If your seat can’t decide something, the card says who can.'],
+    words: [['Request', 'what you ask for. FlightDeck reads it, asks what it needs, plans it and hands it to the team’s agents.'], AGENT],
   },
   {
     path: '/requests/new',
-    what: 'Ask POA for something real, the way you would message a colleague.',
-    steps: ['Give it a short name.', 'Paste the requirement or describe it in your words.', 'Press “Send to POA”, then answer its questions on the next page.'],
+    what: 'Ask FlightDeck for something real, the way you would message a colleague.',
+    steps: ['Give it a short name.', 'Paste the requirement or describe it in your words.', 'Press “Send”, then answer its questions on the next page.'],
   },
   {
     path: '/requests/board/new',

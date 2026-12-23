@@ -60,13 +60,13 @@ export function LiveHome() {
 
       <Section
         title="Requests"
-        subtitle="Newest first, as FlightDeck’s server last saw them in POA."
+        subtitle="Newest first, with where each one is."
         actions={canRaise ? <LinkButton to="/requests/new" variant="primary" icon={<PenLine size={15} />}>New request</LinkButton> : undefined}
       >
         {problem && <Card><p className="text-[13.5px] text-[var(--bad,#dc2626)]" role="alert">{problem}</p></Card>}
         {requests === null && !problem && <Card><p className="text-[13.5px] text-[var(--muted)]">Loading requests…</p></Card>}
         {requests !== null && requests.length === 0 && (
-          <EmptyState icon={<Send size={20} />} title="No requests yet" body="Ask POA for something: it reads it, asks what it needs, and the team’s agents do the work." />
+          <EmptyState icon={<Send size={20} />} title="No requests yet" body="Ask FlightDeck for something: it reads it, asks what it needs, and the team’s agents do the work." />
         )}
         {requests !== null && requests.length > 0 && (
           <ul className="grid gap-3 md:grid-cols-2">

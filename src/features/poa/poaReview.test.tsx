@@ -26,7 +26,7 @@ afterEach(() => {
 const request = { requestId: 'RUN-AB12CD', title: '[FlightDeck test] OMS', askedBy: 1, askedByName: 'Asha', status: 'HANDED_OFF', stage: '', summary: '', needsPeople: false, createdAt: '2026-12-22T05:00:00Z', seenAt: '2026-12-22T05:00:00Z' };
 const view = (over: Partial<PoaView> = {}): PoaView => ({
   request, status: 'HANDED_OFF', stage: 'With the team', summary: 'Agents at work', error: '', liveUrl: '', costUsd: 0.1, problems: [], agents: [],
-  scope: {}, questions: [], trimmed: '', can: { cancel: true }, fetchedAt: '2026-12-22T05:00:00Z', ...over,
+  scope: {}, questions: [], trimmed: '', can: { cancel: true }, fetchedAt: '2026-12-22T05:00:00Z', history: [], ...over,
 });
 
 const openPage = () => render(
@@ -88,7 +88,7 @@ describe('the request page', () => {
 
   it('says “still checking” when a write runs out of time, never that POA did not take it', async () => {
     const plan = { id: 'Q-plan-v1', source: 'gate' as const, kind: 'plan_approval', prompt: 'Approve the plan', options: [{ id: 'approve', label: 'approve', detail: '', suggested: false }],
-      multi: false, allowText: true, context: {}, who: 'A product owner or a tech lead (H2)', canAnswer: true };
+      multi: false, allowText: true, context: {}, who: 'A product owner or a tech lead (H2)', canAnswer: true, people: [] };
     serverSays(
       { data: { view: view({ status: 'AWAITING_PLAN_APPROVAL', questions: [plan] }) } },
       { status: 504, error: { code: 'poa_slow', message: 'POA is slow' } },
@@ -110,7 +110,7 @@ describe('the Architecture screen when its agent is not set up', () => {
     render(<MemoryRouter initialEntries={['/architecture']}><ArchitecturePage /></MemoryRouter>);
     expect(await screen.findByTestId('arch-not-configured')).toHaveTextContent('FlightDeck’s server needs ARCH_AGENT_URL and ARCH_AGENT_KEY');
     expect(screen.getByText('The Architecture Agent is not connected yet')).toBeInTheDocument();
-    expect(screen.getByText(/reach the Architecture Agent through POA/)).toBeInTheDocument();
+    expect(screen.getByText(/reach the Architecture Agent through FlightDeck/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Open Requests/ })).toHaveAttribute('href', '/requests');
   });
 });

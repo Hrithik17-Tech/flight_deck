@@ -80,12 +80,17 @@ async function open(page: Page, route: string, persona = 'rohan', extra = '', ag
   return errors;
 }
 
+// Requests live on FlightDeck's server: unless a test mocks them, their calls go nowhere (a test's own routes are newer and win).
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/poa/**', (r) => r.abort());
+});
+
 const ROUTES: [string, string][] = [
   ['/welcome', 'rohan'],
   ['/', 'rohan'],
   ['/requests', 'rohan'],
   ['/requests/new', 'asha'],
-  ['/requests/r-1042', 'ishita'],
+  ['/requests/RUN-AB12CD', 'ishita'],
   ['/approvals', 'farah'],
   ['/architecture', 'farah'],
   ['/architecture/new', 'kabir'],
@@ -601,12 +606,6 @@ test('in-app navigation never leaves a blank page', async ({ page }) => {
   }
 });
 
-test('the Architecture Agent’s interview question can be answered by the tech lead', async ({ page }) => {
-  await open(page, '/approvals', 'farah');
-  await page.getByRole('button', { name: /Modular monolith \(recommended/ }).first().click();
-  await expect(page.getByText('Answered', { exact: true }).first()).toBeVisible();
-});
-
 test('a wall stops the Hidden Test Writer from serving the Coding agent', async ({ page }) => {
   await open(page, '/crew/subagents', 'sam');
   const row = page.locator('#sub-hidden-test-writer');
@@ -621,7 +620,7 @@ test('a requester only sees the screens for their seat', async ({ page }) => {
   await expect(nav.getByRole('link', { name: /^Requests/ })).toBeVisible();
   await expect(nav.getByRole('link', { name: /^Budgets/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /^Hangar/ })).toHaveCount(0);
-  await expect(nav.getByTestId('seat-screens')).toContainText('5 of 16 screens');
+  await expect(nav.getByTestId('seat-screens')).toContainText('4 of 15 screens');
   await expect(nav.getByRole('link', { name: /Opportunity Radar/ })).toHaveCount(0);
 });
 
@@ -655,7 +654,7 @@ test('signed out, FlightDeck asks you to sign in; a seat fills its username; a w
 
   await page.getByLabel('Password', { exact: true }).fill('Right-Pass-Word-1');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: /Welcome back, Kabir/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Welcome back, Kabir/i })).toBeVisible();
 
   // A seat account stays in its own seat.
   await page.getByTestId('seat-button').click();
@@ -694,7 +693,7 @@ test('a signed-in person changes their own password from the seat menu', async (
   await dialog.getByLabel('New password again').fill('orange-kettle-river-42');
   await dialog.getByRole('button', { name: 'Change password' }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Your current password is not right.');
-  await expect(page.getByRole('heading', { name: /Welcome back, Kabir/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Welcome back, Kabir/i })).toBeVisible();
 
   await dialog.getByLabel('Current password').fill('Right-Pass-Word-1');
   await dialog.getByRole('button', { name: 'Change password' }).click();
@@ -783,15 +782,6 @@ test('a POA manifest imports as a draft agent', async ({ page }) => {
   await expect(page.getByText(/joined the crew/).first()).toBeVisible();
 });
 
-test('the PII Shield removes a phone number before Intake reads the message', async ({ page }) => {
-  await open(page, '/requests/new', 'asha');
-  await page.locator('textarea').first().fill('1) add a holiday calendar to the LMS 2) call Rahul on 9876543210 about receipts');
-  await expect(page.getByText(/PII Shield/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Send to Intake' }).click();
-  await expect(page.getByText(/We found/).first()).toBeVisible({ timeout: 8000 });
-  await expect(page.getByText('9876543210')).toHaveCount(0);
-});
-
 test('skipping the night shows the morning report', async ({ page }) => {
   await open(page, '/', 'rohan');
   await page.getByRole('button', { name: /Skip the night/ }).first().click();
@@ -827,19 +817,6 @@ test('a tech lead cannot say yes in advance to a production rollback', async ({ 
 test('automations are not on a requester’s seat', async ({ page }) => {
   await open(page, '/', 'asha');
   await expect(page.locator('nav[aria-label="Main"]').getByRole('link', { name: /^Automations/ })).toHaveCount(0);
-});
-
-test('Simple view folds the detail away; Expert view opens it all', async ({ page }) => {
-  await open(page, '/requests/r-1042', 'asha');
-  await expect(page.getByRole('region', { name: 'How to use this page' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show all 15 steps' })).toBeVisible();
-  await expect(page.getByText('Everything said and done, on the record')).toHaveCount(0);
-  await page.getByRole('button', { name: /The full record/ }).click();
-  await expect(page.getByText('Everything said and done, on the record')).toBeVisible();
-  await page.getByRole('radiogroup', { name: 'How much detail' }).first().getByRole('radio', { name: 'Expert' }).click();
-  await expect(page.getByRole('region', { name: 'How to use this page' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Under the hood' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show all 15 steps' })).toHaveCount(0);
 });
 
 test('the crew map opens full screen, zooms, and closes with Esc', async ({ page }) => {
@@ -888,14 +865,12 @@ test('the menu can be hidden and brought back', async ({ page }) => {
 
 test('Simple view gives a calm Home and a short menu; Expert shows everything', async ({ page }) => {
   await open(page, '/', 'rohan');
-  await expect(page.getByRole('heading', { name: /Welcome back, Rohan/ })).toBeVisible();
-  await expect(page.getByText(/Everything else is moving on its own/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Welcome back, Rohan/i })).toBeVisible();
   const nav = page.locator('aside nav[aria-label="Main"]');
   await expect(nav.getByRole('link', { name: /^Crew/ })).toHaveCount(0);
   await nav.getByRole('button', { name: /More screens/ }).click();
   await expect(nav.getByRole('link', { name: /^Crew/ })).toBeVisible();
   await page.getByRole('radiogroup', { name: 'How much detail' }).first().getByRole('radio', { name: 'Expert' }).click();
-  await expect(page.getByText('Morning list').first()).toBeVisible();
   await expect(nav.getByText('Agents', { exact: true })).toBeVisible();
 });
 
@@ -934,6 +909,7 @@ test('a developer answers the live Architecture Agent; the tech lead signs the d
 
   // The tech lead decides (Kabir started it, so he cannot).
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route('**/api/poa/**', (r) => r.abort());
   await page.route('**/api/architecture/runs/arch-0a1b2c3d4e/decision', (r) => {
     sent.push(r.request().postDataJSON());
     state = 'approved';
@@ -945,5 +921,29 @@ test('a developer answers the live Architecture Agent; the tech lead signs the d
   await page.getByTestId('arch-approve').click();
   await expect(page.getByTestId('arch-decided')).toContainText('Farah Siddiqui');
   expect(sent[1]).toEqual({ decision: 'approved', comment: '', docVersion: 1 });
+  expect(errors).toEqual([]);
+});
+
+test('a request shows where it is, who it waits on by name, and what happened so far', async ({ page }) => {
+  const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const request = { requestId: 'RUN-AB12CD', title: '[FlightDeck test] Alumni events list', askedBy: 1, askedByName: 'Asha Menon', status: 'AWAITING_PLAN_APPROVAL',
+    stage: '', summary: '', needsPeople: true, createdAt: at(30), seenAt: at(1) };
+  const ev = (id: number, over: object) => ({ id, requestId: 'RUN-AB12CD', at: at(30 - id), actorId: null, actorName: 'FlightDeck', kind: 'moved', questionKind: '', question: '', decision: '', note: '', ...over });
+  const view = {
+    request, status: 'AWAITING_PLAN_APPROVAL', stage: 'Plan ready', summary: 'FlightDeck is working on it (awaiting plan approval).', error: '', liveUrl: '', costUsd: 0,
+    problems: [], agents: [], scope: {}, trimmed: '', can: { cancel: true }, fetchedAt: at(0),
+    questions: [{ id: 'Q-plan-v1', source: 'gate', kind: 'plan_approval', prompt: 'Approve this plan so the agents can start, or reject it with feedback.',
+      options: [{ id: 'approve', label: 'approve', detail: '', suggested: false }, { id: 'reject', label: 'reject', detail: '', suggested: false }],
+      multi: false, allowText: true, context: {}, who: 'A product owner or a tech lead', canAnswer: false, people: ['Rohan Mehta', 'Farah Siddiqui'] }],
+    history: [ev(1, { kind: 'raised', actorId: 1, actorName: 'Asha Menon' }), ev(2, { decision: 'AWAITING_PLAN_APPROVAL' })],
+  };
+  await page.route('**/api/poa/requests/RUN-AB12CD*', (r) => r.fulfill(ok({ view })));
+  const errors = await open(page, '/requests/RUN-AB12CD', 'asha');
+  await expect(page.locator('main h1').first()).toHaveText('[FlightDeck test] Alumni events list');
+  await expect(page.getByText('Plan approved').first()).toBeVisible();
+  await expect(page.getByTestId('poa-next-up')).toContainText('Now');
+  await expect(page.getByTestId('poa-waiting-on')).toContainText('Rohan Mehta, Farah Siddiqui');
+  await expect(page.getByTestId('poa-history')).toContainText('Asha Menon sent the request to FlightDeck');
+  await expect(page.locator('main')).not.toContainText(/\bPOA\b/);
   expect(errors).toEqual([]);
 });

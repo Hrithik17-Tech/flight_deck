@@ -109,7 +109,7 @@ export function ArchitecturePage() {
             body={
               <>
                 <span data-testid="arch-not-configured" className="block">FlightDeck’s server needs ARCH_AGENT_URL and ARCH_AGENT_KEY (FlightDeck’s own client key on the agent). Designs already made still show below.</span>
-                <span className="mt-2 block">Requests to POA reach the Architecture Agent through POA: its questions show on the request, for developers and tech leads to answer there.</span>
+                <span className="mt-2 block">Requests reach the Architecture Agent through FlightDeck: its questions show on the request, for developers and tech leads to answer there.</span>
               </>
             }
             action={<LinkButton to="/requests" icon={<ArrowRight size={15} />}>Open Requests</LinkButton>}

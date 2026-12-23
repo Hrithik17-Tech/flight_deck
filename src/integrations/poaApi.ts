@@ -43,6 +43,8 @@ const Question = z.object({
   who: z.string(),
   /** Whether the signed-in person may (worked out by the server). */
   canAnswer: z.boolean(),
+  /** By name: who may answer or decide it. */
+  people: z.array(z.string()).default([]),
 });
 export type PoaQuestion = z.infer<typeof Question>;
 
@@ -51,6 +53,21 @@ export type PoaAgentState = z.infer<typeof AgentState>;
 
 /** A live address is shown as a link: only a plain https:// address is kept (the server checks it too). */
 const LiveUrl = z.string().transform((u) => (/^https:\/\/[^\s]+$/i.test(u) ? u : ''));
+
+const PoaEvent = z.object({
+  id: z.number(),
+  requestId: z.string(),
+  at: z.string(),
+  actorId: z.number().nullable(),
+  actorName: z.string(),
+  kind: z.string(),
+  questionKind: z.string(),
+  question: z.string(),
+  decision: z.string(),
+  note: z.string(),
+});
+/** One thing that happened to a request: raised, answered, decided (with the person's words), cancelled, POA moved it. */
+export type PoaEvent = z.infer<typeof PoaEvent>;
 
 const View = z.object({
   request: Request,
@@ -67,6 +84,8 @@ const View = z.object({
   trimmed: z.string(),
   can: z.object({ cancel: z.boolean() }),
   fetchedAt: z.string(),
+  /** Oldest first. */
+  history: z.array(PoaEvent).default([]),
 });
 export type PoaView = z.infer<typeof View>;
 
@@ -97,6 +116,10 @@ const RaisedSchema = z.object({ request: Request });
 const ViewSchema = z.object({ view: View });
 const ResultSchema = z.object({ result: z.unknown() });
 const WaitingSchema = z.object({ items: z.array(WaitingItem), count: z.number(), at: z.string() });
+const UpdateItem = PoaEvent.extend({ title: z.string() });
+/** Something that happened to one of this person's own requests, done by someone else or by POA. */
+export type PoaUpdate = z.infer<typeof UpdateItem>;
+const UpdatesSchema = z.object({ items: z.array(UpdateItem), count: z.number(), at: z.string() });
 
 const BAD_ANSWER = 'FlightDeck’s server answered in a way this page does not understand. Reload the page.';
 
@@ -134,3 +157,7 @@ export const cancelPoa = async (rid: string, reason: string): Promise<ApiResult<
 /** Everything POA waits on this person for, across their requests (one shared read of POA on the server). */
 export const poaWaiting = async (fresh = false): Promise<ApiResult<z.infer<typeof WaitingSchema>>> =>
   checked(await apiCall(`/api/poa/waiting${fresh ? '?fresh=1' : ''}`, { timeoutMs: READ_TIMEOUT_MS }), WaitingSchema);
+
+/** What others and POA did to this person's own requests since a moment (newest first). No POA call: FlightDeck's records. */
+export const poaUpdates = async (sinceIso: string): Promise<ApiResult<z.infer<typeof UpdatesSchema>>> =>
+  checked(await apiCall(`/api/poa/updates${sinceIso ? `?since=${encodeURIComponent(sinceIso)}` : ''}`), UpdatesSchema);

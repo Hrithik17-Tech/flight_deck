@@ -32,7 +32,7 @@ const APPROVERS: readonly Permission[] = [
 
 export const SCREENS: readonly ScreenAccess[] = [
   { id: 'home', path: '/', label: 'Home', everyone: true, why: 'Everyone starts here.' },
-  { id: 'requests', path: '/requests', label: 'Requests', everyone: true, why: 'Everyone raises requests to POA and follows them; the server decides who raises, answers and approves what.' },
+  { id: 'requests', path: '/requests', label: 'Requests', everyone: true, why: 'Everyone raises requests and follows them; the server decides who raises, answers and approves what.' },
   { id: 'approvals', path: '/approvals', label: 'Approvals', everyone: true, why: 'Everyone has decisions to make; the list only shows yours.' },
   // Live: the team's Architecture Agent through FlightDeck's API, which checks the same roles on every call.
   { id: 'architecture', path: '/architecture', label: 'Architecture', roles: ['developer', 'tech_lead', 'head_of_tech', 'admin'], why: 'It is for the people who design and sign off new systems: developers, tech leads, the Head of Technology and the pipeline owner.' },
@@ -60,7 +60,9 @@ export const OPPORTUNITY_RADAR_PATH = '/opportunity-radar';
 export const OPPORTUNITY_RADAR_UNDERSTAND_PATH = `${OPPORTUNITY_RADAR_PATH}/understand`;
 /** Business context: subject experts teach the Radar's agents how TLE works. */
 export const OPPORTUNITY_RADAR_CONTEXT_PATH = `${OPPORTUNITY_RADAR_PATH}/context`;
-export const SUPER_ADMIN_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH];
+/** People from ZingHR, TLE's HR system, and the Sync button. */
+export const PEOPLE_PATH = '/people';
+export const SUPER_ADMIN_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH, PEOPLE_PATH];
 
 /** Lower-case, no query or hash, single slashes, no trailing slash. The router ignores case, so the gate must too. */
 export function normalizePath(pathname: string): string {

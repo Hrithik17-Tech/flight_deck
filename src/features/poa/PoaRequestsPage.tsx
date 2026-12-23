@@ -7,7 +7,8 @@ import { Badge } from '../../ui/Badge';
 import { Button, LinkButton } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { EmptyState, PageHeader, Section } from '../../ui/Layout';
-import { isOver, since, statusLabel, statusTone } from './poaWords';
+import { HowItWorks } from './PoaTracking';
+import { isOver, JOURNEY, journeyIndex, since, statusLabel, statusTone } from './poaWords';
 
 /** Every request this person may see: their own, or everyone's for seats that see every request. */
 export function PoaRequestsPage() {
@@ -37,11 +38,11 @@ export function PoaRequestsPage() {
       <PageHeader
         eyebrow="Requests"
         icon={<Send size={14} />}
-        title="Ask POA, follow it to live"
+        title="Ask FlightDeck, follow it to live"
         lede={
           expert
-            ? 'FlightDeck’s server passes each request and decision to POA’s agent in TLE’s Open WebUI (delulu-poa), on your behalf. POA runs its usual process: questions, plan approval, then the team’s agents. FlightDeck’s rules decide who answers what.'
-            : 'Say what you need. POA reads it, asks what it must know, plans it, and hands it to the team’s agents. You answer and approve here.'
+            ? 'FlightDeck’s server passes each request and decision, on your behalf, to its orchestrating agent in TLE’s Open WebUI (delulu-poa): questions, plan approval, then the team’s agents. FlightDeck’s rules decide who answers what.'
+            : 'Say what you need. FlightDeck reads it, asks what it must know, plans it, and hands it to the team’s agents. You answer and approve here.'
         }
         actions={
           <div className="flex gap-2">
@@ -51,8 +52,10 @@ export function PoaRequestsPage() {
         }
       />
 
+      <HowItWorks />
+
       {me && !me.connected && (
-        <Card><p className="text-[13.5px]">POA is not connected on FlightDeck’s server yet (it needs the Open WebUI key). Requests can’t be raised until it is.</p></Card>
+        <Card><p className="text-[13.5px]">Requests can’t be raised yet: FlightDeck’s server is not connected to its agents (it needs the Open WebUI key).</p></Card>
       )}
       {me && !me.can.raise && (
         <Card><p className="text-[13.5px] text-[var(--muted)]">Your seat follows requests but doesn’t raise them (it has no “Raise a request”).</p></Card>
@@ -64,14 +67,14 @@ export function PoaRequestsPage() {
       {requests !== null && requests.length === 0 && (
         <EmptyState
           icon={<Send size={20} />}
-          title={me?.can.seeAll ? 'No requests to POA yet' : 'You haven’t asked POA for anything yet'}
-          body="A request goes to POA’s agent in Open WebUI. It reads it, asks what it needs, and the team’s agents do the work."
+          title={me?.can.seeAll ? 'No requests yet' : 'You haven’t asked FlightDeck for anything yet'}
+          body="FlightDeck reads your request, asks what it needs, plans it, and the team’s agents do the work."
           action={me?.can.raise !== false ? <LinkButton to="/requests/new" variant="primary" icon={<Plus size={15} />}>New request</LinkButton> : undefined}
         />
       )}
 
       {waiting.length > 0 && (
-        <Section title={`Waiting for people (${waiting.length})`} subtitle="Open one to see what POA waits for and who decides.">
+        <Section title={`Waiting for people (${waiting.length})`} subtitle="Open one to see what FlightDeck waits for and who decides.">
           <div className="grid gap-3 md:grid-cols-2">{waiting.map((r) => <RequestCard key={r.requestId} r={r} />)}</div>
         </Section>
       )}
@@ -94,6 +97,9 @@ function RequestCard({ r }: { r: PoaRequest }) {
           <span className="ml-auto font-mono text-[11px] text-[var(--muted)]">{r.requestId}</span>
         </div>
         <p className="mt-2 text-[15px] font-semibold leading-snug">{r.title}</p>
+        {r.status !== 'CANCELLED' && r.status !== 'FAILED' && (
+          <p className="mt-1 text-[12px] text-[var(--muted)]">Step {journeyIndex(r.status) + 1} of {JOURNEY.length} · {JOURNEY[journeyIndex(r.status)]!.label}</p>
+        )}
         {r.summary && <p className="mt-1 line-clamp-2 text-[12.5px] text-[var(--muted)]">{r.summary}</p>}
         <p className="mt-3 flex items-center gap-1 text-[12px] text-[var(--muted)]">
           Asked by {r.askedByName} · {since(r.createdAt)} <ArrowRight size={12} className="ml-auto text-[var(--accent)]" />

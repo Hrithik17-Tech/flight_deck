@@ -40,7 +40,7 @@ export function PoaNewRequestPage() {
     const r = await raisePoaRequest(title.trim(), description.trim());
     setBusy(false);
     if (!r.ok) return setProblem(r.message);
-    toast({ tone: 'good', title: `Request ${r.data.request.requestId} is with POA`, body: 'POA is reading it. Its questions show on the request’s page.' });
+    toast({ tone: 'good', title: `Request ${r.data.request.requestId} is with FlightDeck`, body: 'FlightDeck is reading it. Its questions show on the request’s page.' });
     void refreshPoaWaiting();
     navigate(`/requests/${r.data.request.requestId}`);
   };
@@ -50,7 +50,7 @@ export function PoaNewRequestPage() {
   return (
     <div className="space-y-6">
       <Link to="/requests" className="inline-flex items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"><ArrowLeft size={14} /> All requests</Link>
-      <PageHeader eyebrow="Ask POA · new request" icon={<Send size={14} />} title="What do you need?" lede="Write it the way you would message a colleague: who uses it, what it must do, rules and limits. POA reads it, asks what is missing, and plans it with the team’s agents." />
+      <PageHeader eyebrow="Ask FlightDeck · new request" icon={<Send size={14} />} title="What do you need?" lede="Write it the way you would message a colleague: who uses it, what it must do, rules and limits. FlightDeck reads it, asks what is missing, and plans it with the team’s agents." />
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <Card>
           <div className="space-y-4">
@@ -70,21 +70,21 @@ export function PoaNewRequestPage() {
             {problem && <p className="text-[13px] text-[var(--bad,#dc2626)]" role="alert">{problem}</p>}
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="primary" icon={<Send size={15} />} disabled={busy || blocked} onClick={() => void send()}>
-                {busy ? 'POA is reading it…' : 'Send to POA'}
+                {busy ? 'FlightDeck is reading it…' : 'Send'}
               </Button>
-              {busy && <span className="text-[12.5px] text-[var(--muted)]">POA’s agent reads the request and takes its first steps. This can take a minute or two; keep this page open.</span>}
+              {busy && <span className="text-[12.5px] text-[var(--muted)]">FlightDeck reads the request and takes its first steps. This can take a minute or two; keep this page open.</span>}
             </div>
           </div>
         </Card>
         <Card>
           <p className="text-[13px] font-semibold">What happens next</p>
           <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[12.5px] text-[var(--muted)]">
-            <li>POA reads it and asks what it must know: what to build now, which project.</li>
+            <li>FlightDeck reads it and asks what it must know: what to build now, which project.</li>
             <li>The memory agent checks what already exists.</li>
-            <li>POA plans the work. A product owner or tech lead approves the plan.</li>
+            <li>FlightDeck plans the work. A product owner or tech lead approves the plan.</li>
             <li>The team’s agents take it on: architecture, Jira, Git, coding, testing, hand-off.</li>
           </ol>
-          {blocked && <p className="mt-3 text-[12.5px] text-[var(--bad,#dc2626)]">{!me?.connected ? 'POA is not connected on FlightDeck’s server.' : 'Your seat cannot raise requests.'}</p>}
+          {blocked && <p className="mt-3 text-[12.5px] text-[var(--bad,#dc2626)]">{!me?.connected ? 'Requests can’t be sent yet: FlightDeck’s server is not connected to its agents.' : 'Your seat cannot raise requests.'}</p>}
         </Card>
       </div>
     </div>

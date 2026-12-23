@@ -1,13 +1,14 @@
 import { ArrowRight, RefreshCw, Send, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { PoaWaitingItem } from '../../integrations/poaApi';
+import { useAuth } from '../../auth/useAuth';
+import { poaUpdates, type PoaUpdate, type PoaWaitingItem } from '../../integrations/poaApi';
 import { useActions } from '../../store/hooks';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Section } from '../../ui/Layout';
-import { kindLabel, since } from './poaWords';
+import { historyText, kindLabel, since } from './poaWords';
 import { refreshPoaWaiting, usePoaWaiting } from './usePoaWaiting';
 
 /**
@@ -22,7 +23,7 @@ export function PoaWaitingSection({ limit, quiet }: { limit?: number; quiet?: bo
     return (
       <Card className="mb-6">
         <p className="text-[13.5px] text-[var(--muted)]">
-          {problem ? `What POA’s requests wait on you for could not be checked just now: ${problem}` : 'Checking what POA’s requests wait on you for…'}
+          {problem ? `What requests wait on you for could not be checked just now: ${problem}` : 'Checking what requests wait on you for…'}
         </p>
       </Card>
     );
@@ -37,7 +38,7 @@ export function PoaWaitingSection({ limit, quiet }: { limit?: number; quiet?: bo
           Requests to POA <span className="text-[14px] font-semibold text-muted">{items.length}</span>
         </span>
       }
-      subtitle={items.length ? 'POA and the team’s agents wait on you for these. Open one to answer or decide.' : 'Nothing in the requests to POA waits on you right now.'}
+      subtitle={items.length ? 'FlightDeck and the team’s agents wait on you for these. Open one to answer or decide.' : 'Nothing in the requests waits on you right now.'}
       actions={
         <Button
           variant="ghost"
@@ -98,27 +99,82 @@ export function newlyWaiting(before: ReadonlySet<string> | null, items: readonly
   if (fresh.length === 0) return null;
   if (fresh.length === 1) {
     const i = fresh[0]!;
-    return { title: `POA needs you: ${kindLabel(i.kind).toLowerCase()}`, body: `${i.title} (${i.requestId}). It is in Approvals.` };
+    return { title: `FlightDeck needs you: ${kindLabel(i.kind).toLowerCase()}`, body: `${i.title} (${i.requestId}). It is in Approvals.` };
   }
-  return { title: `POA needs you on ${fresh.length} things`, body: 'They are in Approvals.' };
+  return { title: `FlightDeck needs you on ${fresh.length} things`, body: 'They are in Approvals.' };
 }
 
+/** Once per sign-in session: what already waits on this person, so nobody misses it after signing in. */
+export function alreadyWaiting(items: readonly PoaWaitingItem[]): { title: string; body: string } | null {
+  if (items.length === 0) return null;
+  if (items.length === 1) {
+    const i = items[0]!;
+    return { title: `Waiting for you: ${kindLabel(i.kind).toLowerCase()}`, body: `${i.title} (${i.requestId}), asked by ${i.askedBy}. It is in Approvals.` };
+  }
+  return { title: `${items.length} things in your requests wait for you`, body: 'They are in Approvals.' };
+}
+
+/** The announcement for what others and POA did to this person's own requests, or none. */
+export function updatesNote(items: readonly PoaUpdate[]): { tone: 'good' | 'warn' | 'info'; title: string; body: string } | null {
+  if (items.length === 0) return null;
+  if (items.length === 1) {
+    const u = items[0]!;
+    const t = historyText(u);
+    const tone = u.kind === 'cancelled' || u.decision === 'reject' || u.decision === 'changes' ? 'warn' : u.decision === 'approve' ? 'good' : 'info';
+    return { tone, title: `Your request: ${t.title}`, body: `${u.title} (${u.requestId})${t.detail ? `. ${t.detail}` : ''}` };
+  }
+  const requests = new Set(items.map((u) => u.requestId)).size;
+  return { tone: 'info', title: `${items.length} updates on ${requests === 1 ? 'your request' : `${requests} of your requests`}`, body: 'Open Requests to see where each one is and who it waits on.' };
+}
+
+const UPDATES_MS = 60_000;
+const updatesKey = (userId: number) => `fd.poa.updatesSeen.${userId}`;
+const announcedKey = (userId: number) => `fd.poa.waitingAnnounced.${userId}`;
+
 /**
- * Mounted once in the shell: tells the person when something new starts waiting on them (a plan to approve, a
- * question about their request), wherever they are in FlightDeck.
+ * Mounted once in the shell, wherever the person is in FlightDeck:
+ * - whoever has to act next is told when something starts waiting on them (a plan to approve, a question), and once
+ *   per sign-in about what already waits;
+ * - the person who asked is told when someone decides on their request (with the feedback), cancels it (with the
+ *   reason) or POA moves it on. That read is FlightDeck's own records, no POA call.
  */
 export function PoaWaitingNotifier() {
   const { items } = usePoaWaiting();
   const { toast } = useActions();
+  const userId = useAuth((s) => s.user?.id ?? null);
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (items === null) {
       seen.current = null;
       return;
     }
-    const note = newlyWaiting(seen.current, items);
+    let note = newlyWaiting(seen.current, items);
+    if (!seen.current && userId !== null && !sessionStorage.getItem(announcedKey(userId))) {
+      note = alreadyWaiting(items);
+      sessionStorage.setItem(announcedKey(userId), '1');
+    }
     if (note) toast({ tone: 'info', ...note });
     seen.current = new Set(items.map((i) => `${i.requestId}:${i.id}`));
-  }, [items, toast]);
+  }, [items, toast, userId]);
+
+  useEffect(() => {
+    if (userId === null) return undefined;
+    let stopped = false;
+    const look = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const last = localStorage.getItem(updatesKey(userId)) ?? '';
+      const r = await poaUpdates(last);
+      if (stopped || !r.ok) return;
+      const note = updatesNote(r.data.items);
+      if (note) toast(note);
+      localStorage.setItem(updatesKey(userId), r.data.at);
+    };
+    void look();
+    const t = setInterval(() => void look(), UPDATES_MS);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [userId, toast]);
   return null;
 }

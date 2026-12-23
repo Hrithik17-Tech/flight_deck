@@ -135,7 +135,7 @@ export function PoaQuestionCard({ q, busy, actions }: { q: PoaQuestion; busy: bo
 
   const sendDecision = async (d: string) => {
     const words = d === 'answer' && items.length > 0 ? clarifyText(items, itemAnswers, note) : note.trim();
-    if (needsWords(d) && !words) return setProblem(d === 'answer' ? 'Write your answers first.' : 'Say what should change: POA works from your words.');
+    if (needsWords(d) && !words) return setProblem(d === 'answer' ? 'Write your answers first.' : 'Say what should change: FlightDeck works from your words.');
     setProblem('');
     if (await actions.decide(q, d, words)) {
       setNote('');
@@ -170,7 +170,7 @@ export function PoaQuestionCard({ q, busy, actions }: { q: PoaQuestion; busy: bo
                 <textarea
                   id={`clarify-${q.id}-${i.id}`}
                   className={cn(inputClass, 'mt-2 min-h-[52px]')}
-                  placeholder="Your answer (leave empty and POA assumes)"
+                  placeholder="Your answer (leave empty and FlightDeck assumes)"
                   value={itemAnswers[i.id] ?? ''}
                   disabled={busy}
                   maxLength={1500}
@@ -238,7 +238,7 @@ export function PoaQuestionCard({ q, busy, actions }: { q: PoaQuestion; busy: bo
             />
           )}
           <div className="flex items-center gap-3">
-            <Button variant="primary" disabled={busy} onClick={() => void sendAnswer()}>{busy ? 'Sending to POA…' : 'Send answer'}</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void sendAnswer()}>{busy ? 'Sending to FlightDeck…' : 'Send answer'}</Button>
             {q.multi && <span className="text-[12px] text-[var(--muted)]">{picked.length} of {q.options.length} picked</span>}
           </div>
         </div>
@@ -246,7 +246,7 @@ export function PoaQuestionCard({ q, busy, actions }: { q: PoaQuestion; busy: bo
         <div className="mt-3 space-y-2">
           <textarea
             className={cn(inputClass, 'min-h-[64px]')}
-            placeholder={items.length > 0 ? 'Anything else POA should know (optional)' : q.options.some((o) => needsWords(o.id)) ? 'Your words: a note on an approval, or what should change (needed to reject)' : 'A note (optional)'}
+            placeholder={items.length > 0 ? 'Anything else FlightDeck should know (optional)' : q.options.some((o) => needsWords(o.id)) ? 'Your words: a note on an approval, or what should change (needed to reject)' : 'A note (optional)'}
             value={note}
             disabled={busy}
             onChange={(e) => setNote(e.target.value)}

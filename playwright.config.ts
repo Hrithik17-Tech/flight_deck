@@ -19,7 +19,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
+    // /api goes nowhere: the tests stand in for the server, and never reach one running on this laptop.
     command: 'npx vite preview --port 5181 --strictPort',
+    env: { API_PROXY_TARGET: 'http://127.0.0.1:9' },
     url: 'http://localhost:5181/',
     reuseExistingServer: true,
     timeout: 60_000,

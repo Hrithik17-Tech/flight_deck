@@ -74,7 +74,7 @@ export function ApprovalsPage() {
         eyebrow={`Waiting for your yes · ${fmtDay(now)}`}
         icon={<Inbox size={14} />}
         title={waiting ? `${waiting} thing${waiting > 1 ? 's' : ''} waiting for you` : 'All clear'}
-        lede={`As ${ROLES[persona.role].label.toLowerCase()}: only what your seat may answer or approve. FlightDeck checks POA every minute and tells you when something new arrives.`}
+        lede={`As ${ROLES[persona.role].label.toLowerCase()}: only what your seat may answer or approve. FlightDeck checks every minute and tells you when something new arrives.`}
       />
       <PoaWaitingSection />
       <Explainer />
