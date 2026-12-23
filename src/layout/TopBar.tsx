@@ -9,7 +9,7 @@ import { xpOf } from '../domain/missions';
 import { LANES, ROLES } from '../domain/roles';
 import { fmtClock, fmtDay, isNight, isOfficeHours } from '../domain/time';
 import type { Depth, Era, ThemePref } from '../domain/types';
-import { useActions, useCanSwitchSeat, useExpert, useMyMissions, usePersona } from '../store/hooks';
+import { useActions, useCanSwitchSeat, useExpert, useMyMissions, useMyName, usePersona } from '../store/hooks';
 import { SPEEDS, useStore } from '../store/useStore';
 import { IconButton } from '../ui/Button';
 import { cn } from '../ui/cn';
@@ -105,6 +105,7 @@ function AccountFooter({ onDone, onChangePassword }: { onDone: () => void; onCha
 
 export function PersonaSwitcher() {
   const persona = usePersona();
+  const myName = useMyName();
   const { setPersona } = useActions();
   const canSwitch = useCanSwitchSeat();
   const [open, setOpen] = useState(false);
@@ -122,7 +123,7 @@ export function PersonaSwitcher() {
       >
         <PersonAvatar id={persona.id} size="sm" />
         <span className="hidden max-w-42.5 text-left leading-tight whitespace-nowrap sm:block">
-          <span className="block truncate text-[13px] font-bold text-ink">{persona.name}</span>
+          <span className="block truncate text-[13px] font-bold text-ink">{myName}</span>
           <span className="flex items-center gap-1 truncate text-[11.5px] text-muted">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: laneVar(persona.lane) }} aria-hidden="true" />
             {ROLES[persona.role].label}

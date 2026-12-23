@@ -51,6 +51,8 @@ const KIND: Record<string, string> = {
   intake_review: 'A file FlightDeck could not read well',
   plan_approval: 'Approve the plan',
   design_review: 'Review a design',
+  ui_review: 'Approve the screens',
+  ui_failed: 'The screens could not be drawn',
   blocked_task: 'A task is stuck',
   manual_verification: 'Check it by hand',
 };

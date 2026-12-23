@@ -3,7 +3,7 @@ import { personaById } from '../data/people';
 import { setApiToken, setUnauthorizedHandler, wakeApi } from '../integrations/api';
 import { readJson, removeKey, writeJson } from '../store/persist';
 import { useStore } from '../store/useStore';
-import { fetchMe, login, logout, type AuthUser } from './authApi';
+import { fetchMe, login, logout, type AuthUser, type ScreenRules } from './authApi';
 
 /**
  * Who is signed in. The token sits in localStorage until it expires or the person signs out; the
@@ -23,6 +23,8 @@ interface Saved {
 export interface AuthState {
   status: AuthStatus;
   user: AuthUser | null;
+  /** The super admin's screen rules for this person (empty for the super admin). */
+  screens: ScreenRules;
   /** Why the last sign-in or check failed, in plain words. */
   error: string | null;
   busy: boolean;
@@ -33,6 +35,8 @@ export interface AuthState {
     signOut: () => Promise<void>;
     /** The server said the sign-in ended. */
     expire: (message?: string) => void;
+    /** The person replaced their one-time password. */
+    passwordChanged: () => void;
   };
 }
 
@@ -60,12 +64,13 @@ export const useAuth = create<AuthState>()((set, get) => {
   const signedOut = (error: string | null) => {
     forget();
     seatFor(null);
-    set({ status: 'signedOut', user: null, error, busy: false });
+    set({ status: 'signedOut', user: null, screens: {}, error, busy: false });
   };
 
   return {
     status: initial ? 'checking' : 'signedOut',
     user: null,
+    screens: {},
     error: null,
     busy: false,
     actions: {
@@ -78,14 +83,14 @@ export const useAuth = create<AuthState>()((set, get) => {
         const me = await fetchMe();
         if (me.ok) {
           seatFor(me.data.user);
-          set({ status: 'signedIn', user: me.data.user, error: null });
+          set({ status: 'signedIn', user: me.data.user, screens: me.data.screens, error: null });
           return;
         }
         // A 401 means the sign-in ended; anything else (server asleep, offline) keeps the token for next time.
         if (me.status === 401) signedOut('Your sign-in has ended. Sign in again.');
         else {
           seatFor(null);
-          set({ status: 'signedOut', user: null, error: me.message, busy: false });
+          set({ status: 'signedOut', user: null, screens: {}, error: me.message, busy: false });
         }
       },
       signIn: async (username, password) => {
@@ -99,7 +104,7 @@ export const useAuth = create<AuthState>()((set, get) => {
         writeJson(AUTH_KEY, { token: r.data.token, expiresAt: r.data.expiresAt } satisfies Saved);
         setApiToken(r.data.token);
         seatFor(r.data.user);
-        set({ status: 'signedIn', user: r.data.user, error: null, busy: false });
+        set({ status: 'signedIn', user: r.data.user, screens: r.data.screens, error: null, busy: false });
         return true;
       },
       signOut: async () => {
@@ -108,6 +113,10 @@ export const useAuth = create<AuthState>()((set, get) => {
       },
       expire: (message = 'Your sign-in has ended. Sign in again.') => {
         if (get().status === 'signedIn') signedOut(message);
+      },
+      passwordChanged: () => {
+        const user = get().user;
+        if (user?.mustChangePassword) set({ user: { ...user, mustChangePassword: false } });
       },
     },
   };
@@ -121,4 +130,8 @@ export function useSuperAdmin(): boolean {
 
 export function useAuthUser(): AuthUser | null {
   return useAuth((s) => s.user);
+}
+
+export function useScreenRules(): ScreenRules {
+  return useAuth((s) => s.screens);
 }

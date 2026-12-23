@@ -6,7 +6,7 @@ import { fmtDay, istParts } from '../../domain/time';
 import type { RequestItem } from '../../domain/types';
 import { SimpleFold } from '../../components/SimpleFold';
 import { activeCountsKey, isLiveAgent, parseCounts } from '../crew/crewHelpers';
-import { useCan, useNames, useNow, usePersona, usePlain } from '../../store/hooks';
+import { useCan, useNames, useMyName, useNow, usePersona, usePlain } from '../../store/hooks';
 import { isOpenRequest, waitingOn } from '../../store/selectors';
 import { useStore } from '../../store/useStore';
 import { Button, LinkButton } from '../../ui/Button';
@@ -196,14 +196,13 @@ function useMyRequests(): { title: string; list: RequestItem[] } {
 }
 
 export function SimpleHome() {
-  const persona = usePersona();
   const now = useNow();
   const inbox = useInbox();
   const k = useKpis();
   const canRaise = useCan('request.create');
   const mine = useMyRequests();
   const todo = inbox.filter((i) => i.canAct);
-  const first = persona.name.split(' ')[0];
+  const first = useMyName().split(' ')[0];
   const n = todo.length + usePoaWaitingCount();
   return (
     <div className="space-y-5">

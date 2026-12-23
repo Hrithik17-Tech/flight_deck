@@ -1,7 +1,7 @@
 import {
-  Bot, DraftingCompass, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radar, ScrollText, Send, SlidersHorizontal, Trophy, Users, Warehouse, Zap, type LucideIcon,
+  Bot, DraftingCompass, Fuel, Gauge, Hammer, Home, Inbox, KeyRound, Map, Network, Radar, ScrollText, Send, ShieldCheck, SlidersHorizontal, Trophy, Users, Warehouse, Zap, type LucideIcon,
 } from 'lucide-react';
-import { isSuperAdminPath, OPPORTUNITY_RADAR_PATH, PEOPLE_PATH } from '../domain/screens';
+import { isSuperAdminPath, OPPORTUNITY_RADAR_PATH, PEOPLE_PATH, USERS_ACCESS_PATH } from '../domain/screens';
 
 export interface NavItem {
   to: string;
@@ -59,6 +59,7 @@ export const NAV: NavGroup[] = [
     items: [
       { to: OPPORTUNITY_RADAR_PATH, label: 'Opportunity Radar', hint: 'New work that grows TLE', icon: Radar },
       { to: PEOPLE_PATH, label: 'People', hint: 'TLE’s employees from ZingHR', icon: Users },
+      { to: USERS_ACCESS_PATH, label: 'Users & Access', hint: 'Sign-in, roles and screens', icon: ShieldCheck },
     ],
   },
 ];

@@ -1,7 +1,7 @@
 import { Bot, Inbox, Moon, PenLine, Sun, UserRound } from 'lucide-react';
 import { ROLES } from '../../domain/roles';
 import { isOfficeHours, istParts } from '../../domain/time';
-import { useCan, useNow, usePersona, usePlain } from '../../store/hooks';
+import { useCan, useMyName, useNow, usePersona, usePlain } from '../../store/hooks';
 import { LinkButton } from '../../ui/Button';
 import { PersonAvatar } from '../../ui/Avatar';
 import { greetingFor, useInbox, useKpis } from './homeHooks';
@@ -15,7 +15,7 @@ export function Greeting() {
   const plain = usePlain();
   const actionable = inbox.filter((i) => i.canAct).length;
   const office = isOfficeHours(now);
-  const first = persona.name.split(' ')[0];
+  const first = useMyName().split(' ')[0];
   return (
     <header className="mb-6 flex flex-wrap items-end gap-4">
       <div className="flex min-w-0 flex-1 items-center gap-4">

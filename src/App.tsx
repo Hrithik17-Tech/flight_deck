@@ -19,6 +19,7 @@ import { PoaNewRequestPage } from './features/poa/PoaNewRequestPage';
 import { PoaRequestPage } from './features/poa/PoaRequestPage';
 import { PoaRequestsPage } from './features/poa/PoaRequestsPage';
 import { NotFoundPage } from './features/PageStub';
+import { AccessPage } from './features/access/AccessPage';
 import { PeoplePage } from './features/people/PeoplePage';
 import { LiveRadarPage } from './features/radar/live/LiveRadarPage';
 import { RadarUnderstandPage } from './features/radar/RadarUnderstandPage';
@@ -26,7 +27,7 @@ import { RoadmapPage } from './features/roadmap/RoadmapPage';
 import { RulesPage } from './features/rules/RulesPage';
 import { ScoreboardPage } from './features/scoreboard/ScoreboardPage';
 import { WelcomePage } from './features/welcome/WelcomePage';
-import { OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH, PEOPLE_PATH } from './domain/screens';
+import { OPPORTUNITY_RADAR_CONTEXT_PATH, OPPORTUNITY_RADAR_PATH, OPPORTUNITY_RADAR_UNDERSTAND_PATH, PEOPLE_PATH, USERS_ACCESS_PATH } from './domain/screens';
 import { ContextPage } from './features/radar/context/ContextPage';
 import { AuthGate } from './auth/AuthGate';
 import { AppShell } from './layout/AppShell';
@@ -76,6 +77,7 @@ export function App() {
             <Route path={OPPORTUNITY_RADAR_UNDERSTAND_PATH} element={<RadarUnderstandPage />} />
             <Route path={OPPORTUNITY_RADAR_CONTEXT_PATH} element={<ContextPage />} />
             <Route path={PEOPLE_PATH} element={<PeoplePage />} />
+            <Route path={USERS_ACCESS_PATH} element={<AccessPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </AppShell>

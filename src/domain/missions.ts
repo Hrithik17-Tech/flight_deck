@@ -1,4 +1,4 @@
-import { canOpenPath } from './screens';
+import { canOpenPath, type ScreenRules } from './screens';
 import type { DomainEvent, Mission, Permission, Role } from './types';
 
 /**
@@ -102,8 +102,8 @@ export function completedBy(missions: Mission[], done: string[], e: DomainEvent)
 }
 
 /** A role's missions. With the permission matrix, missions on screens the role can't open are left out. */
-export function missionsFor(role: Role, perms?: Record<Role, Permission[]>): Mission[] {
-  return MISSIONS.filter((m) => (m.role === role || m.role === 'everyone') && (!perms || canOpenPath(perms, role, m.route)));
+export function missionsFor(role: Role, perms?: Record<Role, Permission[]>, rules: ScreenRules = {}): Mission[] {
+  return MISSIONS.filter((m) => (m.role === role || m.role === 'everyone') && (!perms || canOpenPath(perms, role, m.route, false, rules)));
 }
 
 export function xpOf(done: string[]): number {

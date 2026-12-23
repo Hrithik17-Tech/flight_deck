@@ -62,7 +62,9 @@ export const OPPORTUNITY_RADAR_UNDERSTAND_PATH = `${OPPORTUNITY_RADAR_PATH}/unde
 export const OPPORTUNITY_RADAR_CONTEXT_PATH = `${OPPORTUNITY_RADAR_PATH}/context`;
 /** People from ZingHR, TLE's HR system, and the Sync button. */
 export const PEOPLE_PATH = '/people';
-export const SUPER_ADMIN_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH, PEOPLE_PATH];
+/** Users & Access: sign-in, roles and screens for everyone. */
+export const USERS_ACCESS_PATH = '/users-access';
+export const SUPER_ADMIN_PATHS: readonly string[] = [OPPORTUNITY_RADAR_PATH, PEOPLE_PATH, USERS_ACCESS_PATH];
 
 /** Lower-case, no query or hash, single slashes, no trailing slash. The router ignores case, so the gate must too. */
 export function normalizePath(pathname: string): string {
@@ -96,15 +98,25 @@ export function isSuperAdminPath(pathname: string): boolean {
   return SUPER_ADMIN_PATHS.some((p) => clean === p || clean.startsWith(`${p}/`));
 }
 
+/** The super admin's changes for one person, by screen id: true opens, false closes. Set in Users & Access. */
+export type ScreenRules = Readonly<Record<string, boolean>>;
+
+/** A screen for this role, with the super admin's rules for the person over the built-in rule. */
+export function screenOpen(perms: Record<Role, Permission[]>, role: Role, screen: ScreenAccess, rules: ScreenRules = {}): boolean {
+  const rule = rules[screen.id];
+  return rule ?? canOpenScreen(perms, role, screen);
+}
+
 /**
  * The super admin opens every path. Super admin screens are closed to everyone else. Other pages
- * outside the screen list (the story, unknown links) stay open to everyone.
+ * outside the screen list (the story, unknown links) stay open to everyone. The super admin's rules for the
+ * person (Users & Access) come before the built-in rule.
  */
-export function canOpenPath(perms: Record<Role, Permission[]>, role: Role, pathname: string, superAdmin = false): boolean {
+export function canOpenPath(perms: Record<Role, Permission[]>, role: Role, pathname: string, superAdmin = false, rules: ScreenRules = {}): boolean {
   if (superAdmin) return true;
   if (isSuperAdminPath(pathname)) return false;
   const screen = screenForPath(pathname);
-  return !screen || canOpenScreen(perms, role, screen);
+  return !screen || screenOpen(perms, role, screen, rules);
 }
 
 export function screensFor(perms: Record<Role, Permission[]>, role: Role): ScreenAccess[] {

@@ -1,11 +1,11 @@
 import { ArrowLeft, Lock, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useSuperAdmin } from '../auth/useAuth';
+import { useScreenRules, useSuperAdmin } from '../auth/useAuth';
 import { PLAYABLE } from '../data/people';
 import { ROLES } from '../domain/roles';
-import { canOpenScreen, isSuperAdminPath, rolesForScreen, screenForPath, type ScreenAccess } from '../domain/screens';
-import { useActions, useCanSwitchSeat, usePersona } from '../store/hooks';
+import { isSuperAdminPath, rolesForScreen, screenForPath, screenOpen, type ScreenAccess } from '../domain/screens';
+import { useActions, useCanSwitchSeat, useMyName, usePersona } from '../store/hooks';
 import { useStore } from '../store/useStore';
 import { PersonAvatar } from '../ui/Avatar';
 import { Button, LinkButton } from '../ui/Button';
@@ -19,10 +19,12 @@ export function ScreenGate({ children }: { children: ReactNode }) {
   const persona = usePersona();
   const perms = useStore((s) => s.sim.perms);
   const superAdmin = useSuperAdmin();
+  const rules = useScreenRules();
   if (superAdmin) return <>{children}</>;
   if (isSuperAdminPath(pathname)) return <SuperAdminOnly />;
   const screen = screenForPath(pathname);
-  if (!screen || canOpenScreen(perms, persona.role, screen)) return <>{children}</>;
+  if (!screen || screenOpen(perms, persona.role, screen, rules)) return <>{children}</>;
+  if (rules[screen.id] === false) return <ClosedBySuperAdmin screen={screen} />;
   return <NotYourSeat screen={screen} />;
 }
 
@@ -53,8 +55,28 @@ function SuperAdminOnly() {
   );
 }
 
+/** The super admin closed this screen to the person or their role (Users & Access). */
+function ClosedBySuperAdmin({ screen }: { screen: ScreenAccess }) {
+  const heading = useFocusHeading(`closed:${screen.id}`);
+  return (
+    <div className="mx-auto max-w-2xl py-8 text-center" data-testid="screen-closed">
+      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-2 text-muted ring-1 ring-line">
+        <Lock size={24} aria-hidden="true" />
+      </span>
+      <h1 ref={heading} tabIndex={-1} className="mt-4 font-display text-[26px] font-extrabold tracking-[-0.02em] text-ink outline-none">{screen.label} is closed to you</h1>
+      <p className="mt-2 text-[15px] text-ink-2">The super admin has not given you this screen. Ask them if you need it.</p>
+      <div className="mt-6">
+        <LinkButton to="/" variant="ghost" icon={<ArrowLeft size={15} />}>
+          Back to Home
+        </LinkButton>
+      </div>
+    </div>
+  );
+}
+
 function NotYourSeat({ screen }: { screen: ScreenAccess }) {
   const persona = usePersona();
+  const myName = useMyName();
   const perms = useStore((s) => s.sim.perms);
   const canSwitch = useCanSwitchSeat();
   const { setPersona, resetDemo } = useActions();
@@ -70,7 +92,7 @@ function NotYourSeat({ screen }: { screen: ScreenAccess }) {
       </span>
       <h1 ref={heading} tabIndex={-1} className="mt-4 outline-none font-display text-[26px] font-extrabold tracking-[-0.02em] text-ink">{screen.label} isn’t on your seat</h1>
       <p className="mt-2 text-[15px] text-ink-2">
-        You’re {persona.name}, {ROLES[persona.role].label.toLowerCase()}. {screen.why}
+        You’re {myName}, {ROLES[persona.role].label.toLowerCase()}. {screen.why}
       </p>
 
       {seats.length === 0 && (

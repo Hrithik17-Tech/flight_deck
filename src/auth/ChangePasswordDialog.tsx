@@ -7,11 +7,13 @@ import { inputClass } from '../ui/Controls';
 import { Modal } from '../ui/Modal';
 import { changePassword } from './authApi';
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from './passwordRules';
-import { useAuthUser } from './useAuth';
+import { useAuth, useAuthUser } from './useAuth';
 
 interface ChangePasswordDialogProps {
   open: boolean;
   onClose: () => void;
+  /** Signed in with a one-time password: the dialog cannot be closed, only answered (or signed out of). */
+  required?: boolean;
 }
 
 interface Fields {
@@ -41,8 +43,10 @@ function PasswordField({ label, value, onChange, autoComplete, show }: { label: 
 }
 
 /** Lets the signed-in person pick their own password. Their other devices are signed out; this one stays. */
-export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProps) {
+export function ChangePasswordDialog({ open, onClose, required = false }: ChangePasswordDialogProps) {
   const user = useAuthUser();
+  const passwordChanged = useAuth((s) => s.actions.passwordChanged);
+  const signOut = useAuth((s) => s.actions.signOut);
   const { toast } = useActions();
   const [f, setF] = useState<Fields>(EMPTY);
   const [show, setShow] = useState(false);
@@ -77,12 +81,20 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
       }
       const others = r.data.otherSessionsSignedOut;
       toast({ tone: 'good', title: 'Password changed', body: others > 0 ? `Your other ${others === 1 ? 'device was' : `${others} devices were`} signed out.` : 'Use it the next time you sign in.' });
+      passwordChanged();
       onClose();
     });
   };
 
   return (
-    <Modal open={open} onClose={onClose} size="sm" icon={<KeyRound size={18} className="text-accent" />} title="Change your password" subtitle={`Signed in as ${user.username}. Your other devices will be signed out.`}>
+    <Modal
+      open={open}
+      onClose={required ? () => undefined : onClose}
+      size="sm"
+      icon={<KeyRound size={18} className="text-accent" />}
+      title={required ? 'Choose your own password' : 'Change your password'}
+      subtitle={required ? `Welcome, ${user.displayName}. You signed in as ${user.username} with a one-time password from the super admin: choose your own to go on. Current password = the one-time password.` : `Signed in as ${user.username}. Your other devices will be signed out.`}
+    >
       <form id="change-password" className="space-y-3.5" onSubmit={submit} noValidate>
         <PasswordField label="Current password" value={f.current} onChange={set('current')} autoComplete="current-password" show={show} />
         <PasswordField label="New password" value={f.next} onChange={set('next')} autoComplete="new-password" show={show} />
@@ -98,8 +110,8 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
           </p>
         )}
         <div className="flex justify-end gap-2 pt-1">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
+          <Button variant="ghost" onClick={required ? () => void signOut() : onClose}>
+            {required ? 'Sign out' : 'Cancel'}
           </Button>
           <Button type="submit" variant="primary" disabled={busy}>
             {busy ? 'Saving…' : 'Change password'}

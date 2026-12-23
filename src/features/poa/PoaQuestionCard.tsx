@@ -81,6 +81,52 @@ export function PlanContext({ context }: { context: Record<string, unknown> }) {
   );
 }
 
+export interface Mockup {
+  id: string;
+  screen: string;
+  url: string;
+}
+
+/** The screens the Visualization Agent drew for a UI review; only POA's own signed https links are shown. */
+export function mockupsOf(q: PoaQuestion): { version: number; notes: string; images: Mockup[] } | null {
+  if (q.kind !== 'ui_review') return null;
+  const c = q.context;
+  const images = (Array.isArray(c.images) ? c.images : []).flatMap((x): Mockup[] => {
+    if (typeof x !== 'object' || x === null) return [];
+    const o = x as Record<string, unknown>;
+    const url = typeof o.url === 'string' && /^https:\/\/[^/@]+\/v1\/mockups\//.test(o.url) ? o.url : '';
+    return [{ id: String(o.id ?? ''), screen: String(o.screen || o.file || 'Screen'), url }];
+  });
+  return { version: typeof c.version === 'number' ? c.version : 1, notes: typeof c.notes === 'string' ? c.notes : '', images };
+}
+
+function Mockups({ q }: { q: PoaQuestion }) {
+  const m = mockupsOf(q);
+  if (!m) return null;
+  return (
+    <div className="mt-3 space-y-2" data-testid="ui-mockups">
+      <p className="text-[12.5px] text-[var(--muted)]">
+        Version {m.version} · {m.images.length} screen{m.images.length === 1 ? '' : 's'}. Open one to see it full size.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {m.images.map((i) => (
+          <figure key={i.id} className="overflow-hidden rounded-xl border border-[var(--line)]">
+            {i.url ? (
+              <a href={i.url} target="_blank" rel="noopener noreferrer">
+                <img src={i.url} alt={`Mockup: ${i.screen}`} loading="lazy" referrerPolicy="no-referrer" className="block max-h-72 w-full bg-[var(--surface-2)] object-contain" />
+              </a>
+            ) : (
+              <div className="flex h-32 items-center justify-center bg-[var(--surface-2)] text-[12px] text-[var(--muted)]">Image not available</div>
+            )}
+            <figcaption className="border-t border-[var(--line)] px-3 py-1.5 text-[12.5px] font-medium">{i.screen}</figcaption>
+          </figure>
+        ))}
+      </div>
+      {m.notes && <p className="text-[12.5px] leading-snug text-[var(--muted)]">{m.notes}</p>}
+    </div>
+  );
+}
+
 export interface ClarifyItem {
   id: string;
   question: string;
@@ -129,6 +175,7 @@ export function PoaQuestionCard({ q, busy, actions }: { q: PoaQuestion; busy: bo
 
   const sendAnswer = async () => {
     if (picked.length === 0 && !text.trim()) return setProblem(q.allowText ? 'Pick an option or write an answer.' : 'Pick an option.');
+    if (q.kind === 'ui_review' && picked.includes('changes') && !text.trim()) return setProblem('Say what should change in the screens: the agent draws them again from your words.');
     setProblem('');
     if (await actions.answer(q, picked, text.trim())) setText('');
   };
@@ -152,6 +199,7 @@ export function PoaQuestionCard({ q, busy, actions }: { q: PoaQuestion; busy: bo
       </div>
       <p className="mt-2 text-[15px] font-semibold leading-snug">{q.prompt}</p>
       {q.source === 'gate' && q.kind === 'plan_approval' && <PlanContext context={q.context} />}
+      <Mockups q={q} />
       {q.source === 'gate' && (
         <ContextLines context={q.context} skip={items.length > 0 ? ['items', 'blocking_reasons', 'handled_by_poa'] : q.kind === 'plan_approval' ? PLAN_KEYS : []} />
       )}

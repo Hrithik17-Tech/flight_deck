@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'framer-motion';
-import { useSuperAdmin } from '../auth/useAuth';
+import { useAuthUser, useScreenRules, useSuperAdmin } from '../auth/useAuth';
 import { useCallback, useMemo } from 'react';
 import { PLAYABLE, personaById } from '../data/people';
 import { missionsFor } from '../domain/missions';
@@ -25,12 +25,23 @@ export function useCan(permission: Permission): boolean {
   return can(perms, persona.role, permission);
 }
 
+/**
+ * The name to greet and show for the current seat: the signed-in person's own name when they sit in their own seat
+ * (an employee given a role sits in that role's seat), else the seat's persona.
+ */
+export function useMyName(): string {
+  const persona = usePersona();
+  const user = useAuthUser();
+  return user && !user.superAdmin && user.personaId === persona.id ? user.displayName : persona.name;
+}
+
 /** Can the current seat open this in-app path? Follows the permission matrix; the super admin opens everything. */
 export function useCanOpen(): (path: string) => boolean {
   const role = usePersona().role;
   const perms = useStore((s) => s.sim.perms);
   const superAdmin = useSuperAdmin();
-  return useCallback((path: string) => canOpenPath(perms, role, path, superAdmin), [perms, role, superAdmin]);
+  const rules = useScreenRules();
+  return useCallback((path: string) => canOpenPath(perms, role, path, superAdmin, rules), [perms, role, superAdmin, rules]);
 }
 
 /** False when sign-in holds this person in their own seat. Only the super admin switches seats. */
@@ -42,7 +53,8 @@ export function useCanSwitchSeat(): boolean {
 export function useMyMissions(): Mission[] {
   const role = usePersona().role;
   const perms = useStore((s) => s.sim.perms);
-  return useMemo(() => missionsFor(role, perms), [role, perms]);
+  const rules = useScreenRules();
+  return useMemo(() => missionsFor(role, perms, rules), [role, perms, rules]);
 }
 
 export function useNow(): number {

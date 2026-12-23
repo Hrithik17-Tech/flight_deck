@@ -11,18 +11,24 @@ const UserSchema = z.object({
   role: z.string().min(1).max(32),
   personaId: z.string().regex(/^[a-z]{2,32}$/).nullable(),
   superAdmin: z.boolean(),
+  /** Signed in with a one-time password from the super admin: must choose their own first. */
+  mustChangePassword: z.boolean().catch(false).default(false),
 });
 
 export type AuthUser = z.infer<typeof UserSchema>;
 
-const SessionSchema = z.object({ token: z.string().regex(/^fd_[A-Za-z0-9_-]{43}$/), expiresAt: z.string(), user: UserSchema });
-const MeSchema = z.object({ user: UserSchema, expiresAt: z.string().nullable() });
+/** What the super admin opened (true) or closed (false) for this person, by screen id; other screens follow the app's rules. */
+const ScreenRulesSchema = z.record(z.string(), z.boolean()).catch({}).default({});
+export type ScreenRules = Record<string, boolean>;
+
+const SessionSchema = z.object({ token: z.string().regex(/^fd_[A-Za-z0-9_-]{43}$/), expiresAt: z.string(), user: UserSchema, screens: ScreenRulesSchema });
+const MeSchema = z.object({ user: UserSchema, expiresAt: z.string().nullable(), screens: ScreenRulesSchema });
 
 export type Session = z.infer<typeof SessionSchema>;
 
 const BAD_ANSWER = 'FlightDeck’s server answered in a way the app does not understand. Is VITE_API_BASE_URL pointing at the API?';
 
-function checked<T>(r: ApiResult<unknown>, schema: z.ZodType<T>): ApiResult<T> {
+function checked<T>(r: ApiResult<unknown>, schema: z.ZodType<T, z.ZodTypeDef, unknown>): ApiResult<T> {
   if (!r.ok) return r;
   const parsed = schema.safeParse(r.data);
   return parsed.success ? { ok: true, data: parsed.data } : { ok: false, status: 200, code: 'bad_answer', message: BAD_ANSWER };

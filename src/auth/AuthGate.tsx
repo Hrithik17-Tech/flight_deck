@@ -1,6 +1,7 @@
 import { Plane } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ThemeEffect } from '../layout/Effects';
+import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { LoginPage } from './LoginPage';
 import { useAuth } from './useAuth';
 
@@ -27,11 +28,22 @@ function Checking() {
 /** Shows FlightDeck only to a signed-in account; everyone else gets the sign-in page. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const status = useAuth((s) => s.status);
+  const mustChange = useAuth((s) => s.user?.mustChangePassword === true);
   const restore = useAuth((s) => s.actions.restore);
   useEffect(() => {
     void restore();
   }, [restore]);
   if (status === 'checking') return <Checking />;
   if (status === 'signedOut') return <LoginPage />;
+  if (mustChange) {
+    // A one-time password from the super admin: the server refuses everything else until it is replaced.
+    return (
+      <div className="min-h-screen">
+        <div className="fd-backdrop" aria-hidden="true" />
+        <ThemeEffect />
+        <ChangePasswordDialog open required onClose={() => undefined} />
+      </div>
+    );
+  }
   return <>{children}</>;
 }
